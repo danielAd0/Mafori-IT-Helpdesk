@@ -9,7 +9,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm, UserChangeForm
 
-from .models import Department, User
+from .models import Department, LoginEvent, User
 
 
 class UserCreateForm(AdminUserCreationForm):
@@ -103,3 +103,23 @@ class UserAdmin(BaseUserAdmin):
 class DepartmentAdmin(admin.ModelAdmin):
     list_display = ("name",)
     search_fields = ("name",)
+
+
+@admin.register(LoginEvent)
+class LoginEventAdmin(admin.ModelAdmin):
+    """The login audit log: read-only. Nobody can add, edit or delete rows here."""
+
+    list_display = ("created_at", "email", "was_successful", "ip_address", "user")
+    list_filter = ("was_successful",)
+    search_fields = ("email", "ip_address")
+    date_hierarchy = "created_at"
+    list_select_related = ("user",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

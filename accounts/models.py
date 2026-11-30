@@ -6,6 +6,7 @@ It has to exist before the very first migration, because Django can't swtich
 to a custom user model later without rebuilding the database.
 """
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.db.models.functions import Lower
@@ -111,3 +112,52 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.get_full_name() or self.email
+
+
+class LoginEvent(models.Model):
+    """
+    One row per login attempt, successful or not (owner: Dan; Jack's signals write the rows).
+
+    Write-once, like TicketHistory: a row can't be edited or deleted through the app or
+    the admin, so the log can be trusted after a break-in attempt.
+
+    user is empty when the typed email doesn't belong to anyone, so attempts on made-up
+    accounts are still recorded. If a user is ever deleted (for example a POPIA erasure
+    request), their rows stay but lose the link (SET_NULL); the typed email remains.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="login_events",
+    )
+    email = models.CharField(max_length=254, blank=True, help_text="As typed, stored lowercase.")
+    ip_address = models.GenericIPAddressField(null=True, blank=True, verbose_name="IP address")
+    user_agent = models.CharField(max_length=255, blank=True, help_text="Browser and device, cut to 255 characters.")
+    was_successful = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            # "all attempts on this account" and "everything from this address", newest first
+            models.Index(fields=["email", "-created_at"], name="login_email_idx"),
+            models.Index(fields=["ip_address", "-created_at"], name="login_ip_idx"),
+        ]
+
+    def __str__(self):
+        result = "success" if self.was_successful else "failed"
+        return f"{self.email or 'no email'} {result} at {self.created_at:%Y-%m-%d %H:%M}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Login events can't be edited. Record a new event instead.")
+        # Typed values come from strangers, so keep them tidy and inside the column sizes
+        self.email = (self.email or "").strip().lower()[:254]
+        self.user_agent = (self.user_agent or "")[:255]
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Login events can't be deleted.")
