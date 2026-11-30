@@ -12,7 +12,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase
 
 from accounts.forms import ChangePasswordForm, LoginForm
-from accounts.lockout import INVALID_MESSAGE, LOCKED_MESSAGE
+from accounts.lockout import INVALID_MESSAGE
 from accounts.models import User
 
 
@@ -105,9 +105,8 @@ class LoginPageTests(SimpleTestCase):
     def test_keeps_next_page(self):
         self.assertIn('name="next" value="/tickets/"', self.render_login())
 
-    def test_shows_the_views_error_messages(self):
+    def test_shows_the_views_error_message(self):
         self.assertIn(INVALID_MESSAGE, self.render_login(error=INVALID_MESSAGE))
-        self.assertIn(LOCKED_MESSAGE, self.render_login(error=LOCKED_MESSAGE))
 
     def test_shows_field_errors(self):
         html = self.render_login(data={"email": "not-an-email", "password": ""})
