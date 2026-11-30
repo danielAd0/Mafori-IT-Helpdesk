@@ -13,6 +13,7 @@ Workflow:
     IN_PROGRESS <-> ON_HOLD
     A RESOLVED ticket can be reopened (back to IN_PROGRESS) by its requester only.
     A CLOSED ticket never changes again.
+    An IT agent can never assign a ticket to themselves (admins can).
 """
 
 from django.core.exceptions import PermissionDenied
@@ -72,10 +73,16 @@ def _record(ticket, actor, field, old, new):
 
 @transaction.atomic
 def assign_ticket(ticket, actor, agent):
-    """Give a ticket to an agent. An OPEN ticket becomes ASSIGNED; reassigning keeps the status."""
+    """Give a ticket to an agent. An OPEN ticket becomes ASSIGNED; reassigning keeps the status.
+
+    An IT agent can't assign a ticket to themselves, whoever logged it: another agent or an
+    admin has to do it. Admins can assign tickets to anyone, themselves included.
+    """
     _require_it_staff(actor)
     if agent is None or not agent.is_active or not agent.is_it_staff:
         raise WorkflowError("Tickets can only be assigned to active IT staff.")
+    if actor.role == actor.Role.AGENT and agent.pk == actor.pk:
+        raise WorkflowError("IT agents can't assign tickets to themselves. Ask another agent or an admin.")
     ticket = _lock(ticket)
     _require_not_closed(ticket)
     if ticket.assigned_to_id == agent.pk:

@@ -21,6 +21,7 @@ class ActionTestCase(TestCase):
         cls.alice = make_user("alice@maforigroup.co.za")
         cls.bob = make_user("bob@maforigroup.co.za")
         cls.agent = make_user("agent@maforigroup.co.za", "AGENT")
+        cls.admin = make_user("boss@maforigroup.co.za", "ADMIN")
         cls.other_agent = make_user("agent2@maforigroup.co.za", "AGENT")
         cls.category = Category.objects.create(name="Laptop")
 
@@ -39,7 +40,7 @@ class ActionTestCase(TestCase):
         return reverse("tickets:ticket_detail", args=[self.ticket.pk])
 
     def resolve(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
         change_status(self.ticket, self.agent, Status.RESOLVED, "Replaced the battery")
 
@@ -104,7 +105,7 @@ class AssignButtonTests(ActionTestCase):
 class StatusButtonTests(ActionTestCase):
     def setUp(self):
         super().setUp()
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         self.client.force_login(self.agent)
 
     def test_the_full_flow_through_the_buttons(self):

@@ -20,6 +20,7 @@ class CategoryTestCase(TestCase):
     def setUpTestData(cls):
         cls.alice = make_user("alice@maforigroup.co.za")
         cls.agent = make_user("agent@maforigroup.co.za", "AGENT")
+        cls.admin = make_user("boss@maforigroup.co.za", "ADMIN")
         cls.laptop = Category.objects.create(name="Laptop")
         cls.printer = Category.objects.create(name="Printer")
         cls.retired = Category.objects.create(name="Old fax", is_active=False)
@@ -68,7 +69,7 @@ class ChangeCategoryServiceTests(CategoryTestCase):
         self.assertEqual(self.reload().category, self.laptop)
 
     def test_a_closed_ticket_cannot_be_re_categorised(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
         change_status(self.ticket, self.agent, Status.RESOLVED, "Fixed")
         change_status(self.ticket, self.agent, Status.CLOSED)
