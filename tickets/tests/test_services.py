@@ -43,7 +43,7 @@ class ServiceTestCase(TestCase):
         return list(self.ticket.history.values_list("field", "old_value", "new_value"))
 
     def to_resolved(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
         return change_status(self.ticket, self.agent, Status.RESOLVED, "Replaced the battery")
 
@@ -54,7 +54,7 @@ class ServiceTestCase(TestCase):
 
 class AssignTests(ServiceTestCase):
     def test_assigning_an_open_ticket_makes_it_assigned(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.status, Status.ASSIGNED)
         self.assertEqual(self.ticket.assigned_to, self.agent)
@@ -64,7 +64,7 @@ class AssignTests(ServiceTestCase):
         )
 
     def test_reassigning_keeps_the_status(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
         assign_ticket(self.ticket, self.admin, self.other_agent)
         self.ticket.refresh_from_db()
@@ -73,8 +73,8 @@ class AssignTests(ServiceTestCase):
         self.assertEqual(self.history()[-1], ("ASSIGNED_TO", self.agent.email, self.other_agent.email))
 
     def test_assigning_to_the_same_agent_writes_nothing(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         self.assertEqual(len(self.history()), 2)
 
     def test_an_employee_cannot_assign(self):
@@ -114,7 +114,7 @@ class StatusTests(ServiceTestCase):
         )
 
     def test_a_ticket_can_go_on_hold_and_back(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
         change_status(self.ticket, self.agent, Status.ON_HOLD)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
@@ -124,12 +124,12 @@ class StatusTests(ServiceTestCase):
     def test_steps_cannot_be_skipped(self):
         with self.assertRaises(WorkflowError):
             change_status(self.ticket, self.agent, Status.IN_PROGRESS)  # still OPEN
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         with self.assertRaises(WorkflowError):
             change_status(self.ticket, self.agent, Status.RESOLVED, "Done")  # not started
 
     def test_resolving_needs_a_note(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         change_status(self.ticket, self.agent, Status.IN_PROGRESS)
         with self.assertRaises(WorkflowError):
             change_status(self.ticket, self.agent, Status.RESOLVED, "   ")
@@ -138,14 +138,14 @@ class StatusTests(ServiceTestCase):
         self.assertIsNone(self.ticket.resolved_at)
 
     def test_a_failed_change_writes_no_history(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         before = len(self.history())
         with self.assertRaises(WorkflowError):
             change_status(self.ticket, self.agent, Status.CLOSED)
         self.assertEqual(len(self.history()), before)
 
     def test_an_employee_cannot_change_status_even_on_their_own_ticket(self):
-        assign_ticket(self.ticket, self.agent, self.agent)
+        assign_ticket(self.ticket, self.admin, self.agent)
         with self.assertRaises(PermissionDenied):
             change_status(self.ticket, self.alice, Status.IN_PROGRESS)
 

@@ -3,6 +3,8 @@ IT actions on a ticket (view: tickets.views.ticket_detail, IT staff only, ticket
 Context: ticket, agents, next_statuses [(value, label)], priority_choices [(value, label)],
 categories (active categories, for the Change category form).
 Each form posts to its own view; the views check the role again, so hiding this is not the protection.
+An agent can't assign a ticket to themselves (admins can), so for agents their own name is left
+out of the "Assign to" list and there is no "Assign to me" button.
 
 Field names are fixed by Jack's forms (see "How the IT Helpdesk backend works"):
 assign: agent · status: status, resolution_note · priority: priority · category: category
@@ -49,7 +51,7 @@ stay visible and everything still works, because the server checks the note itse
   </div>
 
   <div class="staff-actions__group">
-    {% if ticket.assigned_to_id != user.pk %}
+    {% if user.role == "ADMIN" and ticket.assigned_to_id != user.pk %}
     <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="staff-actions__me">
       {% csrf_token %}
       <input type="hidden" name="agent" value="{{ user.pk }}">
@@ -63,7 +65,9 @@ stay visible and everything still works, because the server checks the note itse
         <select name="agent" id="assign-agent" required>
           <option value="">Choose an agent</option>
           {% for agent in agents %}
-          <option value="{{ agent.pk }}" {% if ticket.assigned_to_id == agent.pk %} selected{% endif %}>{{ agent.get_full_name|default:agent.email }}{% if agent.pk == user.pk %} (you){% endif %}</option>
+          {% if user.role == "ADMIN" or agent.pk != user.pk %}
+          <option value="{{ agent.pk }}"{% if ticket.assigned_to_id == agent.pk %} selected{% endif %}>{{ agent.get_full_name|default:agent.email }}</option>
+          {% endif %}
           {% endfor %}
         </select>
       </div>
