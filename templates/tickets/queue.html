@@ -1,96 +1,181 @@
 {% extends "base.html" %}
+{% load static %}
 {% comment %}
   IT queue (owner: Sifiso for the look, Jack for the view). View: tickets.views.queue. IT staff only.
   Context:
     tickets         active tickets, most urgent first (category, requester, agent pre-loaded)
+    summary         active, unassigned, mine, urgent: counts of work still to do (not resolved/closed)
     status_tabs     one entry per status: value, label, count (counts cover every visible ticket)
     status          the selected status, "" = all except closed
     priority        the selected priority, "" = any
     show            "mine", "unassigned" or "" = everyone's
+    query           the search text, "" = no search
     priority_choices  (value, label) pairs for the priority menu
-  New classes used that still need styling: status-tabs, filters.
+  Styles: "IT queue" in section 12 of static/css/mafori.css.
+  static/js/queue-filters.js applies the dropdowns as soon as they change; without
+  JavaScript the Apply button does the same job.
 {% endcomment %}
 {% block title %}IT queue{% endblock %}
 
-{% block content %}
-<div class="page-header">
-  <div>
-    <h1>IT queue</h1>
-    <p class="page-header__sub">{{ tickets|length }} ticket{{ tickets|length|pluralize }}{% if not status %} (closed tickets hidden){% endif %}</p>
-  </div>
-</div>
-
-<nav class="status-tabs" aria-label="Filter by status">
-  <ul>
-    <li><a href="{% url 'tickets:queue' %}"{% if not status %} aria-current="page"{% endif %}>Active</a></li>
-    {% for tab in status_tabs %}
-    <li><a href="?status={{ tab.value }}"{% if status == tab.value %} aria-current="page"{% endif %}>{{ tab.label }} <span class="count">{{ tab.count }}</span></a></li>
-    {% endfor %}
-  </ul>
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <ol><li>Tickets</li><li aria-current="page">IT queue</li></ol>
 </nav>
-
-<form method="get" class="filters" aria-label="Filter the queue">
-  {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-  <div class="field">
-    <label for="filter-priority">Priority</label>
-    <select name="priority" id="filter-priority">
-      <option value="">Any priority</option>
-      {% for value, label in priority_choices %}
-      <option value="{{ value }}"{% if priority == value %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="field">
-    <label for="filter-show">Show</label>
-    <select name="show" id="filter-show">
-      <option value=""{% if not show %} selected{% endif %}>Everyone's tickets</option>
-      <option value="mine"{% if show == "mine" %} selected{% endif %}>Assigned to me</option>
-      <option value="unassigned"{% if show == "unassigned" %} selected{% endif %}>Not assigned yet</option>
-    </select>
-  </div>
-  <div class="form-actions">
-    <button type="submit" class="btn btn--primary">Filter</button>
-    <a class="btn btn--secondary" href="{% url 'tickets:queue' %}">Clear</a>
-  </div>
-</form>
-
-{% if tickets %}
-<div class="table-wrap">
-  <table class="table table--stack">
-    <caption class="visually-hidden">Tickets in the IT queue, most urgent first</caption>
-    <thead>
-      <tr>
-        <th scope="col">Ticket</th>
-        <th scope="col">Subject</th>
-        <th scope="col">Requester</th>
-        <th scope="col">Category</th>
-        <th scope="col">Priority</th>
-        <th scope="col">Status</th>
-        <th scope="col">Assigned to</th>
-        <th scope="col">Logged</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for ticket in tickets %}
-      <tr>
-        <td data-label="Ticket"><a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a></td>
-        <td data-label="Subject" class="table__subject">{{ ticket.subject }}</td>
-        <td data-label="Requester">{{ ticket.requester.get_full_name|default:ticket.requester.email }}</td>
-        <td data-label="Category">{{ ticket.category.name }}</td>
-        <td data-label="Priority">{% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}</td>
-        <td data-label="Status">{% include "partials/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}</td>
-        <td data-label="Assigned to">{% if ticket.assigned_to %}{{ ticket.assigned_to.get_full_name|default:ticket.assigned_to.email }}{% else %}<span class="text-muted">Not assigned yet</span>{% endif %}</td>
-        <td data-label="Logged"><time datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M Y" }}</time></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% else %}
-<div class="card empty-state">
-  <h2>No tickets match these filters.</h2>
-  <p class="text-muted">Try a different status or priority.</p>
-  <a class="btn btn--secondary" href="{% url 'tickets:queue' %}">Clear filters</a>
-</div>
-{% endif %}
 {% endblock %}
+
+{% block content %}
+<div class="page-header queue-head">
+  <div class="queue-head__title">
+    <h1>IT queue</h1>
+    <p class="page-header__sub">Showing {{ tickets|length }} ticket{{ tickets|length|pluralize }}{% if not status %} · closed tickets hidden{% endif %}</p>
+  </div>
+  <a class="btn btn--primary" href="{% url 'tickets:ticket_create' %}">
+    <svg class="btn__icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    Log a ticket
+  </a>
+</div>
+
+<section class="queue-stats" aria-label="Queue summary">
+  <a class="queue-stat{% if not status and not priority and not show and not query %} queue-stat--current{% endif %}" href="{% url 'tickets:queue' %}">
+    <span class="queue-stat__top">
+      <span class="queue-stat__label">Open work</span>
+      <svg class="queue-stat__icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 6h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></svg>
+    </span>
+    <span class="queue-stat__main">
+      <span class="queue-stat__value">{{ summary.active }}</span>
+      <span class="queue-stat__hint">Not yet resolved</span>
+    </span>
+    <span class="queue-stat__foot">All active queue items</span>
+  </a>
+  <a class="queue-stat queue-stat--info{% if show == 'unassigned' %} queue-stat--current{% endif %}" href="?show=unassigned">
+    <span class="queue-stat__top">
+      <span class="queue-stat__label">Unassigned</span>
+      <svg class="queue-stat__icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg>
+    </span>
+    <span class="queue-stat__main">
+      <span class="queue-stat__value">{{ summary.unassigned }}</span>
+      <span class="queue-stat__hint">Waiting for an agent</span>
+    </span>
+    <span class="queue-stat__foot">Needs triage &amp; an owner</span>
+  </a>
+  <a class="queue-stat queue-stat--info{% if show == 'mine' %} queue-stat--current{% endif %}" href="?show=mine">
+    <span class="queue-stat__top">
+      <span class="queue-stat__label">Assigned to me</span>
+      <svg class="queue-stat__icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 11l2 2 4-4"/></svg>
+    </span>
+    <span class="queue-stat__main">
+      <span class="queue-stat__value">{{ summary.mine }}</span>
+      <span class="queue-stat__hint">Your open tickets</span>
+    </span>
+    <span class="queue-stat__foot">{{ user.get_full_name|default:user.email }}'s workload</span>
+  </a>
+  <div class="queue-stat queue-stat--urgent">
+    <span class="queue-stat__top">
+      <span class="queue-stat__label"><span class="dot" aria-hidden="true"></span>High &amp; critical</span>
+      <svg class="queue-stat__icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-6 1-9z"/></svg>
+    </span>
+    <span class="queue-stat__main">
+      <span class="queue-stat__value">{{ summary.urgent }}</span>
+      <span class="queue-stat__hint">Need attention first</span>
+    </span>
+    <span class="queue-stat__foot">Work these before anything else</span>
+  </div>
+</section>
+
+<div class="queue-panel">
+  <div class="queue-panel__tabs">
+    <nav class="status-tabs" aria-label="Filter by status">
+      <ul>
+        <li><a href="{% url 'tickets:queue' %}"{% if not status %} aria-current="page"{% endif %}>Active <span class="count">{{ summary.active }}</span></a></li>
+        {% for tab in status_tabs %}
+        <li><a href="?status={{ tab.value }}"{% if status == tab.value %} aria-current="page"{% endif %}>{{ tab.label }} <span class="count">{{ tab.count }}</span></a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </div>
+
+  <form method="get" class="filters" id="queue-filters" aria-label="Search and filter the queue">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <div class="filters__search">
+      <label for="filter-q" class="visually-hidden">Search tickets</label>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input type="search" name="q" id="filter-q" value="{{ query }}" maxlength="100" placeholder="Search ticket ID, subject, category or requester…">
+    </div>
+    <div class="filters__selects">
+      <label class="filters__select">
+        <span>Priority:</span>
+        <select name="priority" id="filter-priority">
+          <option value="">Any priority</option>
+          {% for value, label in priority_choices %}
+          <option value="{{ value }}"{% if priority == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="filters__select">
+        <span>Assignee:</span>
+        <select name="show" id="filter-show">
+          <option value=""{% if not show %} selected{% endif %}>Everyone's tickets</option>
+          <option value="mine"{% if show == "mine" %} selected{% endif %}>Assigned to me</option>
+          <option value="unassigned"{% if show == "unassigned" %} selected{% endif %}>Not assigned yet</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn--primary btn--sm filters__apply">Apply</button>
+      {% if status or priority or show or query %}<a class="btn btn--link btn--sm" href="{% url 'tickets:queue' %}">Clear</a>{% endif %}
+    </div>
+  </form>
+
+  {% if tickets %}
+  <div class="table-wrap table-wrap--flush">
+    <table class="table table--stack table--queue">
+      <caption class="visually-hidden">Tickets in the IT queue, most urgent first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Ticket</th>
+          <th scope="col">Subject &amp; category</th>
+          <th scope="col">Requester</th>
+          <th scope="col">Priority</th>
+          <th scope="col">Status</th>
+          <th scope="col">Assigned to</th>
+          <th scope="col">Logged</th>
+          <th scope="col"><span class="visually-hidden">Open</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ticket in tickets %}
+        <tr class="queue-row queue-row--{{ ticket.priority|lower }}">
+          <td data-label="Ticket"><a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a></td>
+          <td data-label="Subject" class="table__subject">
+            <span class="queue-row__subject-wrap">
+              <a class="queue-row__subject" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.subject }}</a>
+              <span class="chip"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/></svg>{{ ticket.category.name }}</span>
+            </span>
+          </td>
+          <td data-label="Requester">{% include "partials/_person.html" with person=ticket.requester light=True %}</td>
+          <td data-label="Priority">{% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}</td>
+          <td data-label="Status">{% include "partials/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}</td>
+          <td data-label="Assigned to">
+            {% if ticket.assigned_to %}{% include "partials/_person.html" with person=ticket.assigned_to %}{% else %}<span class="unassigned">Unassigned</span>{% endif %}
+          </td>
+          <td data-label="Logged"><time datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M Y H:i" }}</time></td>
+          <td class="queue-row__go">
+            <a href="{% url 'tickets:ticket_detail' ticket.pk %}" aria-label="Open {{ ticket.reference }}">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <svg class="empty-state__icon" aria-hidden="true" viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 24.5l5.5 5.5L32.5 19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>No tickets match these filters.</h2>
+    <p class="text-muted">Try a different search, status, priority or assignee.</p>
+    <a class="btn btn--secondary" href="{% url 'tickets:queue' %}">Clear filters</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}<script src="{% static 'js/queue-filters.js' %}" defer></script>{% endblock %}

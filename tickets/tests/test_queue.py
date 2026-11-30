@@ -115,3 +115,23 @@ class QueueContentTests(QueueTestCase):
         self.assertEqual(counts["ASSIGNED"], 1)
         self.assertEqual(counts["CLOSED"], 1)
         self.assertEqual(counts["ON_HOLD"], 0)
+
+    def test_summary_cards_count_work_still_to_do(self):
+        self.client.force_login(self.agent)
+        summary = self.client.get(self.url).context["summary"]
+        self.assertEqual(summary, {"active": 4, "unassigned": 3, "mine": 1, "urgent": 2})
+
+    def test_search_matches_subject_category_and_requester(self):
+        self.assertEqual(self.subjects(self.client.get(self.url, {"q": "critical"})), ["Alice critical"])
+        self.assertEqual(len(self.subjects(self.client.get(self.url, {"q": "laptop"}))), 4)
+        self.assertEqual(len(self.subjects(self.client.get(self.url, {"q": "alice@"}))), 4)
+
+    def test_search_matches_the_ticket_reference(self):
+        ticket = Ticket.objects.get(subject="Alice high")
+        for text in (ticket.reference, ticket.reference.lower(), str(ticket.pk)):
+            self.assertIn("Alice high", self.subjects(self.client.get(self.url, {"q": text})))
+
+    def test_search_with_no_match_shows_the_empty_state(self):
+        response = self.client.get(self.url, {"q": "zzz-nothing"})
+        self.assertEqual(self.subjects(response), [])
+        self.assertContains(response, "No tickets match these filters.")
