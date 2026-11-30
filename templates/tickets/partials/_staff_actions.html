@@ -1,70 +1,105 @@
 {% comment %}
-  IT actions on a ticket (view: tickets.views.ticket_detail, IT staff only, ticket not closed).
-  Context: ticket, agents, categories, next_statuses [(value, label)], priority_choices [(value, label)].
-  Each form posts to its own view; the views check the role again, so hiding this is not the protection.
+IT actions on a ticket (view: tickets.views.ticket_detail, IT staff only, ticket not closed).
+Context: ticket, agents, next_statuses [(value, label)], priority_choices [(value, label)],
+categories (active categories, for the Change category form).
+Each form posts to its own view; the views check the role again, so hiding this is not the protection.
+
+Field names are fixed by Jack's forms (see "How the IT Helpdesk backend works"):
+assign: agent · status: status, resolution_note · priority: priority · category: category
+
+static/js/staff-actions.js only improves this panel: it shows the resolution note when
+"Resolved" is picked and the warning when "Closed" is picked. Without JavaScript both
+stay visible and everything still works, because the server checks the note itself.
 {% endcomment %}
-<section class="card" aria-labelledby="actions-heading">
+<section class="card staff-actions" aria-labelledby="actions-heading">
   <h2 id="actions-heading">IT actions</h2>
 
-  <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="form">
-    {% csrf_token %}
-    <div class="field">
-      <label for="assign-agent">Assign to</label>
-      <select name="agent" id="assign-agent" required>
-        <option value="">Choose an agent</option>
-        {% for agent in agents %}
-        <option value="{{ agent.pk }}"{% if ticket.assigned_to_id == agent.pk %} selected{% endif %}>{{ agent.get_full_name|default:agent.email }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="form-actions"><button type="submit" class="btn btn--secondary">Assign</button></div>
-  </form>
+  {# Status first: it's what agents change most #}
+  <div class="staff-actions__group">
+    {% if next_statuses %}
+    <form method="post" action="{% url 'tickets:ticket_status' ticket.pk %}" class="form" data-status-form>
+      {% csrf_token %}
+      <div class="field">
+        <label for="change-status">Move to</label>
+        <select name="status" id="change-status" required>
+          <option value="">Choose a status</option>
+          {% for value, label in next_statuses %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% for value, label in next_statuses %}{% if value == "CLOSED" %}
+        <span class="field__warning" data-show-for="CLOSED">Closing is final. A closed ticket can't be changed or
+          commented on again.</span>
+        {% endif %}{% endfor %}
+      </div>
+      {% for value, label in next_statuses %}{% if value == "RESOLVED" %}
+      <div class="field" data-show-for="RESOLVED">
+        <label for="resolution-note">Resolution note <span class="field__optional">(needed to resolve)</span></label>
+        <textarea name="resolution_note" id="resolution-note" rows="3" maxlength="5000"
+          aria-describedby="resolution-note-help"></textarea>
+        <span class="field__help" id="resolution-note-help">What fixed it. The person who logged the ticket sees
+          this.</span>
+      </div>
+      {% endif %}{% endfor %}
+      <div class="form-actions"><button type="submit" class="btn btn--primary">Change status</button></div>
+    </form>
+    {% else %}
+    <p class="text-muted staff-actions__closed">No status changes are possible from {{ ticket.get_status_display|lower }}.</p>
+    {% endif %}
+  </div>
 
-  <form method="post" action="{% url 'tickets:ticket_priority' ticket.pk %}" class="form">
-    {% csrf_token %}
-    <div class="field">
-      <label for="change-priority">Priority</label>
-      <select name="priority" id="change-priority">
-        {% for value, label in priority_choices %}
-        <option value="{{ value }}"{% if ticket.priority == value %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="form-actions"><button type="submit" class="btn btn--secondary">Change priority</button></div>
-  </form>
+  <div class="staff-actions__group">
+    {% if ticket.assigned_to_id != user.pk %}
+    <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="staff-actions__me">
+      {% csrf_token %}
+      <input type="hidden" name="agent" value="{{ user.pk }}">
+      <button type="submit" class="btn btn--secondary">Assign to me</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="form">
+      {% csrf_token %}
+      <div class="field">
+        <label for="assign-agent">{% if ticket.assigned_to %}Reassign to{% else %}Assign to{% endif %}</label>
+        <select name="agent" id="assign-agent" required>
+          <option value="">Choose an agent</option>
+          {% for agent in agents %}
+          <option value="{{ agent.pk }}" {% if ticket.assigned_to_id == agent.pk %} selected{% endif %}>{{ agent.get_full_name|default:agent.email }}{% if agent.pk == user.pk %} (you){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn btn--secondary">Assign</button></div>
+    </form>
+  </div>
 
-  <form method="post" action="{% url 'tickets:ticket_category' ticket.pk %}" class="form">
-    {% csrf_token %}
-    <div class="field">
-      <label for="change-category">Category</label>
-      <select name="category" id="change-category">
-        {% for category in categories %}
-        <option value="{{ category.pk }}"{% if ticket.category_id == category.pk %} selected{% endif %}>{{ category.name }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="form-actions"><button type="submit" class="btn btn--secondary">Change category</button></div>
-  </form>
+  <div class="staff-actions__group">
+    <form method="post" action="{% url 'tickets:ticket_priority' ticket.pk %}" class="form">
+      {% csrf_token %}
+      <div class="field">
+        <label for="change-priority">Priority</label>
+        <select name="priority" id="change-priority">
+          {% for value, label in priority_choices %}
+          <option value="{{ value }}" {% if ticket.priority == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn btn--secondary">Change priority</button></div>
+    </form>
+  </div>
 
-  {% if next_statuses %}
-  <form method="post" action="{% url 'tickets:ticket_status' ticket.pk %}" class="form">
-    {% csrf_token %}
-    <div class="field">
-      <label for="change-status">Move to</label>
-      <select name="status" id="change-status">
-        {% for value, label in next_statuses %}
-        <option value="{{ value }}">{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="field">
-      <label for="resolution-note">Resolution note</label>
-      <textarea name="resolution_note" id="resolution-note" rows="3" maxlength="5000"></textarea>
-      <span class="field__help">Needed when you resolve the ticket. The requester sees it.</span>
-    </div>
-    <div class="form-actions"><button type="submit" class="btn btn--primary">Change status</button></div>
-  </form>
-  {% else %}
-  <p class="text-muted">This ticket has no further status changes.</p>
+  {% if categories %}
+  <div class="staff-actions__group">
+    <form method="post" action="{% url 'tickets:ticket_category' ticket.pk %}" class="form">
+      {% csrf_token %}
+      <div class="field">
+        <label for="change-category">Category</label>
+        <select name="category" id="change-category">
+          {% for category in categories %}
+          <option value="{{ category.pk }}" {% if ticket.category_id == category.pk %} selected{% endif %}>{{ category.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-actions"><button type="submit" class="btn btn--secondary">Change category</button></div>
+    </form>
+  </div>
   {% endif %}
 </section>

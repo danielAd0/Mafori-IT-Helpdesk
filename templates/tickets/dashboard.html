@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% comment %}
+Dashboard (owner: Sifiso for the look, Jack for the view). Milestone 6.
+Replaces the temporary home.html once Jack adds the tickets:dashboard URL;
+the sidebar and logo switch to it automatically.
+
+IT staff get the agent dashboard, everyone else the employee one.
+The context each one needs is listed at the top of its partial.
+{% endcomment %}
+{% block title %}Dashboard{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+    <ol>
+        <li>Helpdesk</li>
+        <li aria-current="page">Dashboard</li>
+    </ol>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% now "G" as hour %}
+<div class="dash-head">
+    <div>
+        <p class="dash-head__date">{% now "l, j F Y" %}</p>
+        <h1>Good {% if hour|add:0 < 12 %}morning{% elif hour|add:0 < 17 %}afternoon{% else %}evening{% endif %}, {{ user.first_name|default:"there" }}</h1>
+                <p class="page-header__sub">{% if user.is_it_staff %}Here's what needs your attention today.{% else %}Here's where your tickets stand.{% endif %}</p>
+    </div>
+    <div class="dash-head__actions">
+        <a class="btn btn--secondary" href="{% url 'tickets:ticket_create' %}">Log a ticket</a>
+        {% if user.is_it_staff %}<a class="btn btn--primary" href="{% url 'tickets:queue' %}">Open the IT queue</a>{% endif %}
+    </div>
+</div>
+
+{% if user.is_it_staff %}
+{% include "tickets/partials/_dashboard_agent.html" %}
+{% else %}
+{% include "tickets/partials/_dashboard_employee.html" %}
+{% endif %}
+{% endblock %}

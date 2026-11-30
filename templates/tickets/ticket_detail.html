@@ -1,22 +1,28 @@
 {% extends "base.html" %}
+{% load static %}
 {% comment %}
-  Ticket detail (owner: Sifiso). View: tickets.views.ticket_detail (Jack).
-  Context:
-    ticket   one Ticket (category, requester, agent pre-loaded)
-    comments the comments this person may see: employees NEVER get internal notes
-             (Dan's visible_to() filters them out); agents and admins get both
-    history  TicketHistory rows, oldest first. Values are raw codes (IN_PROGRESS)
-             or an email for assignments, so they go through _value_label.html.
-  Milestone 5 (Jack) added three includes, marked below: reopen button (requester only),
-  comment form, and the IT actions panel (IT staff only). Extra context for them:
-    can_comment, can_reopen, and for IT staff: agents, next_statuses, priority_choices.
-  Every user-typed value is auto-escaped. Never add |safe here.
+Ticket detail (owner: Sifiso). View: tickets.views.ticket_detail (Jack).
+Context:
+ticket one Ticket (category, requester, agent pre-loaded)
+comments the comments this person may see: employees NEVER get internal notes
+(Dan's visible_to() filters them out); agents and admins get both
+history TicketHistory rows, oldest first. Values are raw codes (IN_PROGRESS)
+or an email for assignments, so they go through _value_label.html.
+Milestone 5 (Jack) added three includes, marked below: reopen button (requester only),
+comment form, and the IT actions panel (IT staff only). Extra context for them:
+can_comment, can_reopen, and for IT staff: agents, next_statuses, priority_choices.
+Every user-typed value is auto-escaped. Never add |safe here.
 {% endcomment %}
 {% block title %}{{ ticket.reference }}: {{ ticket.subject }}{% endblock %}
 
 {% block breadcrumbs %}
 <nav class="breadcrumbs" aria-label="Breadcrumb">
-  <ol><li>Tickets</li><li><a href="{% url 'tickets:my_tickets' %}">My tickets</a></li><li aria-current="page">{{ ticket.reference }}</li></ol>
+  {# IT staff looking at someone else's ticket came from the queue, so the trail goes back there #}
+  <ol>
+    <li>Tickets</li>{% if user.is_it_staff and ticket.requester_id != user.pk %}<li><a
+        href="{% url 'tickets:queue' %}">IT queue</a></li>{% else %}<li><a href="{% url 'tickets:my_tickets' %}">My
+        tickets</a></li>{% endif %}<li aria-current="page">{{ ticket.reference }}</li>
+  </ol>
 </nav>
 {% endblock %}
 
@@ -38,10 +44,10 @@
 <div class="split">
   <div class="split__main">
     {% if ticket.resolution_note %}
-      <section class="card card--resolved" aria-labelledby="resolution-heading">
-        <h2 id="resolution-heading">How IT resolved it</h2>
-        {{ ticket.resolution_note|linebreaks }}
-      </section>
+    <section class="card card--resolved" aria-labelledby="resolution-heading">
+      <h2 id="resolution-heading">How IT resolved it</h2>
+      {{ ticket.resolution_note|linebreaks }}
+    </section>
     {% endif %}
 
     {# Jack (Milestone 5): reopen button, shown only to the requester of a resolved ticket #}
@@ -53,18 +59,19 @@
     </section>
 
     <section aria-labelledby="comments-heading" class="section">
-      <h2 id="comments-heading">Comments{% if comments %} <span class="count">{{ comments|length }}</span>{% endif %}</h2>
+      <h2 id="comments-heading">Comments{% if comments %} <span class="count">{{ comments|length }}</span>{% endif %}
+      </h2>
       {% for comment in comments %}
-        <article class="comment{% if comment.is_internal %} comment--internal{% endif %}">
-          <p class="comment__meta">
-            <strong>{{ comment.author.get_full_name|default:comment.author.email }}</strong>
-            · <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:"j M Y, H:i" }}</time>
-            {% if comment.is_internal %}<span class="comment__tag">Internal note: IT only</span>{% endif %}
-          </p>
-          <div class="prose">{{ comment.body|linebreaks }}</div>
-        </article>
+      <article class="comment{% if comment.is_internal %} comment--internal{% endif %}">
+        <p class="comment__meta">
+          <strong>{{ comment.author.get_full_name|default:comment.author.email }}</strong>
+          · <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:"j M Y, H:i" }}</time>
+          {% if comment.is_internal %}<span class="comment__tag">Internal note: IT only</span>{% endif %}
+        </p>
+        <div class="prose">{{ comment.body|linebreaks }}</div>
+      </article>
       {% empty %}
-        <p class="text-muted">No comments yet. When IT replies, it will appear here.</p>
+      <p class="text-muted">No comments yet. When IT replies, it will appear here.</p>
       {% endfor %}
     </section>
 
@@ -73,29 +80,37 @@
 
     <section aria-labelledby="history-heading" class="section">
       <h2 id="history-heading">History</h2>
-      {% if history %}
-        <ol class="history">
-          {% for change in history %}
-            <li class="history__item">
-              <span class="history__what">
-                {% if change.field == "ASSIGNED_TO" %}
-                  {% if change.new_value %}Assigned to {{ change.new_value }}{% else %}Unassigned{% endif %}
-                {% else %}
-                  {{ change.get_field_display }} changed from
-                  <strong>{% include "tickets/partials/_value_label.html" with value=change.old_value %}</strong>
-                  to <strong>{% include "tickets/partials/_value_label.html" with value=change.new_value %}</strong>
-                {% endif %}
-              </span>
-              <span class="history__meta">
-                {{ change.changed_by.get_full_name|default:change.changed_by.email }} ·
-                <time datetime="{{ change.changed_at|date:'c' }}">{{ change.changed_at|date:"j M Y, H:i" }}</time>
-              </span>
-            </li>
-          {% endfor %}
-        </ol>
-      {% else %}
-        <p class="text-muted">Nothing has changed yet.</p>
-      {% endif %}
+      {% comment %}
+      One line per change: who changed what, from which value to which.
+      The first line is always the ticket being logged (from the ticket itself, not a history row).
+      Assignments are stored as emails by services.py, so emails show until the backend stores names.
+      {% endcomment %}
+      <ol class="history">
+        <li class="history__item history__item--logged">
+          <span class="history__what"><span class="history__who">{{ ticket.requester.get_full_name|default:ticket.requester.email }}</span> logged the ticket</span>
+          <time class="history__meta" datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M Y, H:i" }}</time>
+        </li>
+        {% for change in history %}
+        <li
+          class="history__item{% if change.field == 'STATUS' and change.new_value == 'RESOLVED' %} history__item--resolved{% endif %}">
+          <span class="history__what">
+            <span class="history__who">{{ change.changed_by.get_full_name|default:change.changed_by.email }}</span>
+            {% if change.field == "ASSIGNED_TO" %}
+            {% if change.old_value and change.new_value %}reassigned the ticket from <strong>{{ change.old_value }}</strong> to <strong>{{ change.new_value }}</strong>
+            {% elif change.new_value %}assigned the ticket to <strong>{{ change.new_value }}</strong>
+            {% else %}removed <strong>{{ change.old_value }}</strong> from the ticket{% endif %}
+            {% elif change.field == "STATUS" and change.old_value == "RESOLVED" and change.new_value == "IN_PROGRESS" and change.changed_by_id == ticket.requester_id %}
+            reopened the ticket: <strong>Resolved</strong> to <strong>In progress</strong>
+            {% else %}
+            changed the {{ change.get_field_display|lower }} from
+            <strong>{% include "tickets/partials/_value_label.html" with value=change.old_value %}</strong>
+            to <strong>{% include "tickets/partials/_value_label.html" with value=change.new_value %}</strong>
+            {% endif %}
+          </span>
+          <time class="history__meta" datetime="{{ change.changed_at|date:'c' }}">{{ change.changed_at|date:"j M Y, H:i" }}</time>
+        </li>
+        {% endfor %}
+      </ol>
     </section>
   </div>
 
@@ -103,19 +118,56 @@
     <div class="card card--quiet">
       <h2 id="details-heading">Details</h2>
       <dl class="details">
-        <div><dt>Category</dt><dd>{{ ticket.category.name }}</dd></div>
-        <div><dt>Logged by</dt><dd>{{ ticket.requester.get_full_name|default:ticket.requester.email }}</dd></div>
-        <div><dt>Assigned to</dt><dd>{% if ticket.assigned_to %}{{ ticket.assigned_to.get_full_name|default:ticket.assigned_to.email }}{% else %}<span class="text-muted">Not assigned yet</span>{% endif %}</dd></div>
-        <div><dt>Logged on</dt><dd><time datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M Y, H:i" }}</time></dd></div>
-        <div><dt>Last updated</dt><dd><time datetime="{{ ticket.updated_at|date:'c' }}">{{ ticket.updated_at|date:"j M Y, H:i" }}</time></dd></div>
-        {% if ticket.resolved_at %}<div><dt>Resolved on</dt><dd>{{ ticket.resolved_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
-        {% if ticket.asset_tag %}<div><dt>Asset tag</dt><dd>{{ ticket.asset_tag }}</dd></div>{% endif %}
-        {% if ticket.location %}<div><dt>Location</dt><dd>{{ ticket.location }}</dd></div>{% endif %}
+        <div>
+          <dt>Category</dt>
+          <dd>{{ ticket.category.name }}</dd>
+        </div>
+        <div>
+          <dt>Logged by</dt>
+          <dd>{{ ticket.requester.get_full_name|default:ticket.requester.email }}</dd>
+        </div>
+        <div>
+          <dt>Assigned to</dt>
+          <dd>{% if ticket.assigned_to %}{{ ticket.assigned_to.get_full_name|default:ticket.assigned_to.email }}{% else %}<span class="text-muted">Not assigned yet</span>{% endif %}</dd>
+        </div>
+        <div>
+          <dt>Logged on</dt>
+          <dd><time datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M Y, H:i" }}</time></dd>
+        </div>
+        <div>
+          <dt>Last updated</dt>
+          <dd><time datetime="{{ ticket.updated_at|date:'c' }}">{{ ticket.updated_at|date:"j M Y, H:i" }}</time></dd>
+        </div>
+        {% if ticket.resolved_at %}<div>
+          <dt>Resolved on</dt>
+          <dd>{{ ticket.resolved_at|date:"j M Y, H:i" }}</dd>
+        </div>{% endif %}
+        {% if ticket.asset_tag %}<div>
+          <dt>Asset tag</dt>
+          <dd>{{ ticket.asset_tag }}</dd>
+        </div>{% endif %}
+        {% if ticket.location %}<div>
+          <dt>Location</dt>
+          <dd>{{ ticket.location }}</dd>
+        </div>{% endif %}
       </dl>
     </div>
 
     {# Jack (Milestone 5): IT actions panel, shown to IT staff on tickets that are not closed #}
-    {% if user.is_it_staff and agents %}{% include "tickets/partials/_staff_actions.html" %}{% endif %}
+    {% if user.is_it_staff and agents %}
+    {% include "tickets/partials/_staff_actions.html" %}
+    {% elif user.is_it_staff and ticket.status == "CLOSED" %}
+    <section class="card card--quiet" aria-labelledby="closed-heading">
+      <h2 id="closed-heading">Ticket closed</h2>
+      <p class="text-muted staff-actions__closed">This ticket is closed and can't change again. A new problem needs a
+        new ticket.</p>
+    </section>
+    {% endif %}
   </aside>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if user.is_it_staff and agents %}
+<script src="{% static 'js/staff-actions.js' %}" defer></script>{% endif %}
 {% endblock %}

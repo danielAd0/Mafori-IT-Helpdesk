@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% comment %}
+Shown when someone opens a page their role doesn't allow (owner: Sifiso).
+Jack's @it_staff_required raises it, e.g. an employee opening /tickets/queue/
+or posting to an IT-only button. Django uses this file whether DEBUG is on or off.
+Tickets that belong to someone else give the 404 page instead, so this
+page never confirms that a ticket exists.
+{% endcomment %}
+{% block title %}Not available{% endblock %}
+{% block content %}
+<div class="error-page">
+    <p class="error-page__code">403</p>
+    <h1>This page is for the IT team</h1>
+    <p>Your account doesn't have access to it. If you need something from IT, log a ticket and they'll pick it up.</p>
+    <p class="text-muted">If you think you should have access, ask an IT admin to check your role.</p>
+    <div class="form-actions">
+        {% url 'tickets:my_tickets' as my_tickets_url %}
+        {% url 'tickets:ticket_create' as ticket_create_url %}
+        {% if ticket_create_url %}<a class="btn btn--primary" href="{{ ticket_create_url }}">Log a ticket</a>{% endif %}
+        {% if my_tickets_url %}<a class="btn btn--secondary" href="{{ my_tickets_url }}">My tickets</a>{% endif %}
+    </div>
+</div>
+{% endblock %}
