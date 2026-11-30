@@ -11,8 +11,10 @@ Examples:
     TicketComment.objects.visible_to(request.user).filter(ticket=ticket)
 """
 
+import re
+
 from django.db import models
-from django.db.models import Case, Count, IntegerField, Value, When
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 
 
 class TicketQuerySet(models.QuerySet):
@@ -62,6 +64,23 @@ class TicketQuerySet(models.QuerySet):
             output_field=IntegerField(),
         )
         return qs.annotate(priority_rank=rank).order_by("priority_rank", "created_at", "id")
+
+    def search(self, text):
+        """
+        Free-text search for the IT queue. Matches the ticket reference (MAF-000042,
+        000042 or 42), subject, category, or the requester's name or email.
+        Blank text returns everything.
+        """
+        text = (text or "").strip()
+        if not text:
+            return self
+        match = Q(subject__icontains=text) | Q(category__name__icontains=text)
+        match |= Q(requester__first_name__icontains=text) | Q(requester__last_name__icontains=text)
+        match |= Q(requester__email__icontains=text)
+        number = re.fullmatch(r"(?:MAF-?)?0*(\d{1,9})", text, flags=re.IGNORECASE)
+        if number:
+            match |= Q(pk=int(number.group(1)))
+        return self.filter(match)
 
     def status_counts(self):
         """Every status with its count, zeros included, in workflow order: {"OPEN": 3, ...}."""

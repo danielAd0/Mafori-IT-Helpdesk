@@ -76,12 +76,13 @@ def ticket_detail(request, pk):
 def queue(request):
     """The IT queue: active tickets, most urgent first, with simple filters. IT staff only.
 
-    Filters come from the address (?status=OPEN&priority=HIGH&show=mine). Anything that
+    Filters come from the address (?status=OPEN&priority=HIGH&show=mine&q=printer). Anything that
     isn't a real value is ignored, so a tampered address can't break the page.
     """
     status = request.GET.get("status", "")
     priority = request.GET.get("priority", "")
     show = request.GET.get("show", "")
+    query = request.GET.get("q", "").strip()[:100]
     if status not in Ticket.Status.values:
         status = ""
     if priority not in Ticket.Priority.values:
@@ -90,21 +91,35 @@ def queue(request):
         show = ""
 
     visible = Ticket.objects.visible_to(request.user)
-    tickets = visible.queue(
-        status=status,
-        priority=priority,
-        agent=request.user if show == "mine" else None,
-        unassigned_only=show == "unassigned",
-    ).with_people()
+    tickets = (
+        visible.queue(
+            status=status,
+            priority=priority,
+            agent=request.user if show == "mine" else None,
+            unassigned_only=show == "unassigned",
+        )
+        .search(query)
+        .with_people()
+    )
 
     counts = visible.status_counts()
     status_tabs = [{"value": value, "label": label, "count": counts[value]} for value, label in Ticket.Status.choices]
+    # Summary cards: still-to-do work (not resolved or closed), whatever filters are applied.
+    to_do = visible.exclude(status__in=[Ticket.Status.RESOLVED, Ticket.Status.CLOSED])
+    summary = {
+        "active": to_do.count(),
+        "unassigned": to_do.filter(assigned_to__isnull=True).count(),
+        "mine": to_do.filter(assigned_to=request.user).count(),
+        "urgent": to_do.filter(priority__in=[Ticket.Priority.HIGH, Ticket.Priority.CRITICAL]).count(),
+    }
     context = {
+        "summary": summary,
         "tickets": tickets,
         "status_tabs": status_tabs,
         "status": status,
         "priority": priority,
         "show": show,
+        "query": query,
         "priority_choices": Ticket.Priority.choices,
     }
     return render(request, "tickets/queue.html", context)
