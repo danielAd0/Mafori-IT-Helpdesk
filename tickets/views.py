@@ -12,13 +12,14 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .forms import AssignForm, CommentForm, PriorityForm, StatusForm, TicketForm, it_staff_users
-from .models import Ticket, TicketComment
+from .forms import AssignForm, CategoryForm, CommentForm, PriorityForm, StatusForm, TicketForm, it_staff_users
+from .models import Category, Ticket, TicketComment
 from .permissions import it_staff_required
 from .services import (
     WorkflowError,
     add_comment,
     assign_ticket,
+    change_category,
     change_priority,
     change_status,
     next_statuses,
@@ -66,6 +67,7 @@ def ticket_detail(request, pk):
         context["agents"] = it_staff_users()
         context["next_statuses"] = next_statuses(ticket)
         context["priority_choices"] = Ticket.Priority.choices
+        context["categories"] = Category.objects.filter(is_active=True)
     return render(request, "tickets/ticket_detail.html", context)
 
 
@@ -172,6 +174,18 @@ def ticket_priority(request, pk):
     priority = form.cleaned_data["priority"]
     done = f"Priority changed to {Ticket.Priority(priority).label.lower()}."
     return _run(request, ticket, change_priority, priority, done=done)
+
+
+@it_staff_required
+@require_POST
+def ticket_category(request, pk):
+    ticket = _get_ticket(request, pk)
+    form = CategoryForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Choose a category.")
+        return _back_to(ticket)
+    category = form.cleaned_data["category"]
+    return _run(request, ticket, change_category, category, done=f"Category changed to {category.name}.")
 
 
 @require_POST

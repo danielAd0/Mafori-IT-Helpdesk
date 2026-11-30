@@ -163,6 +163,24 @@ def change_priority(ticket, actor, priority):
 
 
 @transaction.atomic
+def change_category(ticket, actor, category):
+    """Re-categorise a ticket. Only IT staff, only into an active category, never on a closed ticket."""
+    _require_it_staff(actor)
+    if category is None or not category.is_active:
+        raise WorkflowError("Choose an active category.")
+    ticket = _lock(ticket)
+    _require_not_closed(ticket)
+    if ticket.category_id == category.pk:
+        return ticket
+
+    old_name = ticket.category.name
+    ticket.category = category
+    ticket.save(update_fields=["category", "updated_at"])
+    _record(ticket, actor, Field.CATEGORY, old_name, category.name)
+    return ticket
+
+
+@transaction.atomic
 def add_comment(ticket, author, body, is_internal=False):
     """Add a comment. Only IT staff can write internal notes; you can only comment on tickets you can see."""
     if not Ticket.objects.visible_to(author).filter(pk=ticket.pk).exists():
