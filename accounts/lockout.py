@@ -1,16 +1,13 @@
-"""Lockout rules for the login system (Milestone 1)."""
+"""Lockout rules for the login system (Milestone 1).
 
-from django.contrib.auth import get_user_model
+Every failed login shows the same message, whether the email is unknown, the password is
+wrong or the account is locked. If a locked account answered differently, anyone could
+use the login page to find out which email addresses have accounts. The message states
+the lockout rule openly instead, so a locked-out person still knows what to do.
+"""
 
 MAX_FAILED_LOGINS = 5
-INVALID_MESSAGE = "Invalid email or password."
-LOCKED_MESSAGE = "This account is locked. Please contact IT."
-
-
-def is_locked(email):
-    """True when this email's account has used up its failed attempts."""
-    User = get_user_model()
-    return User.objects.filter(
-        email__iexact=(email or "").strip(),
-        failed_logins__gte=MAX_FAILED_LOGINS,
-    ).exists()
+INVALID_MESSAGE = (
+    f"Invalid email or password. After {MAX_FAILED_LOGINS} wrong passwords in a row an account "
+    "is locked; contact IT to unlock it."
+)

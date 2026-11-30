@@ -14,7 +14,7 @@ from django.shortcuts import resolve_url
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.lockout import INVALID_MESSAGE, LOCKED_MESSAGE, MAX_FAILED_LOGINS
+from accounts.lockout import INVALID_MESSAGE, MAX_FAILED_LOGINS
 
 User = get_user_model()
 
@@ -52,6 +52,11 @@ class LoginTests(TestCase):
         self.assertEqual(wrong_password.context["error"], INVALID_MESSAGE)
         self.assertEqual(wrong_email.context["error"], INVALID_MESSAGE)
 
+    def test_the_failure_message_explains_the_lockout_rule(self):
+        self.assertIn(str(MAX_FAILED_LOGINS), INVALID_MESSAGE)
+        self.assertIn("locked", INVALID_MESSAGE)
+        self.assertIn("contact IT", INVALID_MESSAGE)
+
     def test_inactive_user_cannot_log_in(self):
         self.user.is_active = False
         self.user.save()
@@ -84,7 +89,7 @@ class LockoutTests(TestCase):
     def test_five_failures_lock_the_account(self):
         self.fail(MAX_FAILED_LOGINS - 1)
         last = post_login(self.client, self.user.email, "wrong-password")
-        self.assertEqual(last.context["error"], LOCKED_MESSAGE)
+        self.assertEqual(last.context["error"], INVALID_MESSAGE)
         self.user.refresh_from_db()
         self.assertEqual(self.user.failed_logins, MAX_FAILED_LOGINS)
 
@@ -92,14 +97,28 @@ class LockoutTests(TestCase):
         self.fail(MAX_FAILED_LOGINS)
         response = post_login(self.client, self.user.email, GOOD_PASSWORD)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["error"], LOCKED_MESSAGE)
+        self.assertEqual(response.context["error"], INVALID_MESSAGE)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_a_locked_account_and_an_unknown_email_get_exactly_the_same_answer(self):
+        self.fail(MAX_FAILED_LOGINS)
+        locked = post_login(self.client, self.user.email, GOOD_PASSWORD)
+        unknown = post_login(self.client, "nobody@example.com", GOOD_PASSWORD)
+        self.assertEqual(locked.status_code, unknown.status_code)
+        self.assertEqual(locked.context["error"], unknown.context["error"])
 
     def test_locked_account_is_not_checked_against_its_password(self):
         self.fail(MAX_FAILED_LOGINS)
         with mock.patch.object(User, "check_password", autospec=True) as check:
             post_login(self.client, self.user.email, GOOD_PASSWORD)
         check.assert_not_called()
+
+    def test_a_locked_account_still_does_the_password_hashing_work(self):
+        # So a locked account answers as slowly as any other failure.
+        self.fail(MAX_FAILED_LOGINS)
+        with mock.patch.object(User, "set_password", autospec=True) as dummy_hash:
+            post_login(self.client, self.user.email, GOOD_PASSWORD)
+        dummy_hash.assert_called_once()
 
     def test_locked_account_stays_at_the_limit(self):
         self.fail(MAX_FAILED_LOGINS + 3)
