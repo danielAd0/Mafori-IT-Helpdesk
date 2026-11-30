@@ -39,6 +39,12 @@ class WorkflowError(Exception):
     """The workflow doesn't allow this change. The message can be shown to the user."""
 
 
+def next_statuses(ticket):
+    """The (value, label) pairs the status menu can offer for this ticket right now."""
+    allowed = NEXT_STATUS.get(ticket.status, set())
+    return [(status.value, status.label) for status in Status if status in allowed]
+
+
 def _require_it_staff(user):
     if user is None or not user.is_authenticated or not user.is_active or not user.is_it_staff:
         raise PermissionDenied

@@ -1,0 +1,22 @@
+{% comment %}
+  Add a comment (view: tickets.views.ticket_comment). Shown while the ticket is not closed.
+  Only IT staff see the "internal note" box; the service refuses it from anyone else.
+{% endcomment %}
+{% if can_comment %}
+<section class="card" aria-labelledby="add-comment-heading">
+  <h2 id="add-comment-heading">Add a comment</h2>
+  <form method="post" action="{% url 'tickets:ticket_comment' ticket.pk %}" class="form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="comment-body">{% if user.is_it_staff %}Comment or note{% else %}Your comment{% endif %}</label>
+      <textarea name="body" id="comment-body" rows="4" maxlength="5000" required></textarea>
+    </div>
+    {% if user.is_it_staff %}
+    <div class="field">
+      <label for="comment-internal"><input type="checkbox" name="is_internal" id="comment-internal"> Internal note (IT only: the requester never sees it)</label>
+    </div>
+    {% endif %}
+    <div class="form-actions"><button type="submit" class="btn btn--primary">Add comment</button></div>
+  </form>
+</section>
+{% endif %}
