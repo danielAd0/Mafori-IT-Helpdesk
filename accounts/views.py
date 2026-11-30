@@ -8,7 +8,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import ChangePasswordForm, LoginForm
-from .lockout import INVALID_MESSAGE, LOCKED_MESSAGE, is_locked
+from .lockout import INVALID_MESSAGE
 
 
 def _safe_next(request):
@@ -41,8 +41,8 @@ def login_view(request):
                 if user.must_change_password:
                     return redirect("accounts:change_password")
                 return redirect(_safe_next(request))
-            # Same message for a wrong email and a wrong password.
-            error = LOCKED_MESSAGE if is_locked(email) else INVALID_MESSAGE
+            # One message for every failure: unknown email, wrong password or locked account.
+            error = INVALID_MESSAGE
     else:
         form = LoginForm()
 

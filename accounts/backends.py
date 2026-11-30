@@ -33,8 +33,11 @@ class LockoutBackend(ModelBackend):
                 User().set_password(password)
                 return None
 
-            # A locked account is not checked against its password at all.
+            # A locked account is not checked against its password at all. We still do
+            # the same hashing work, so a locked account answers as slowly as any other
+            # failure and its speed doesn't give it away.
             if user.failed_logins >= MAX_FAILED_LOGINS:
+                User().set_password(password)
                 return None
 
             if user.check_password(password) and self.user_can_authenticate(user):
