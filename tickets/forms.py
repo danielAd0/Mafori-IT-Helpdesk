@@ -44,6 +44,14 @@ class PriorityForm(forms.Form):
     priority = forms.ChoiceField(choices=Ticket.Priority.choices)
 
 
+class CategoryForm(forms.Form):
+    category = forms.ModelChoiceField(queryset=Category.objects.none())
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["category"].queryset = Category.objects.filter(is_active=True)
+
+
 class CommentForm(forms.Form):
     body = forms.CharField(max_length=5000)
     is_internal = forms.BooleanField(required=False)

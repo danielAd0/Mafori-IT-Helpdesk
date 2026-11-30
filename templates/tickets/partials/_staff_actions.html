@@ -1,6 +1,6 @@
 {% comment %}
   IT actions on a ticket (view: tickets.views.ticket_detail, IT staff only, ticket not closed).
-  Context: ticket, agents, next_statuses [(value, label)], priority_choices [(value, label)].
+  Context: ticket, agents, categories, next_statuses [(value, label)], priority_choices [(value, label)].
   Each form posts to its own view; the views check the role again, so hiding this is not the protection.
 {% endcomment %}
 <section class="card" aria-labelledby="actions-heading">
@@ -31,6 +31,19 @@
       </select>
     </div>
     <div class="form-actions"><button type="submit" class="btn btn--secondary">Change priority</button></div>
+  </form>
+
+  <form method="post" action="{% url 'tickets:ticket_category' ticket.pk %}" class="form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="change-category">Category</label>
+      <select name="category" id="change-category">
+        {% for category in categories %}
+        <option value="{{ category.pk }}"{% if ticket.category_id == category.pk %} selected{% endif %}>{{ category.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn--secondary">Change category</button></div>
   </form>
 
   {% if next_statuses %}
