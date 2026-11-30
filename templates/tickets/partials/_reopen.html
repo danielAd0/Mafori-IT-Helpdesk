@@ -1,0 +1,13 @@
+{% comment %}
+  Reopen a resolved ticket (view: tickets.views.ticket_reopen). Only its requester sees this.
+{% endcomment %}
+{% if can_reopen %}
+<section class="card" aria-labelledby="reopen-heading">
+  <h2 id="reopen-heading">Still not fixed?</h2>
+  <p class="text-muted">If the problem is back, send the ticket back to IT.</p>
+  <form method="post" action="{% url 'tickets:ticket_reopen' ticket.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn--secondary">Reopen this ticket</button>
+  </form>
+</section>
+{% endif %}

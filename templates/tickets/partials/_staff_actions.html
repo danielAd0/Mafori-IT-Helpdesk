@@ -1,0 +1,57 @@
+{% comment %}
+  IT actions on a ticket (view: tickets.views.ticket_detail, IT staff only, ticket not closed).
+  Context: ticket, agents, next_statuses [(value, label)], priority_choices [(value, label)].
+  Each form posts to its own view; the views check the role again, so hiding this is not the protection.
+{% endcomment %}
+<section class="card" aria-labelledby="actions-heading">
+  <h2 id="actions-heading">IT actions</h2>
+
+  <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="assign-agent">Assign to</label>
+      <select name="agent" id="assign-agent" required>
+        <option value="">Choose an agent</option>
+        {% for agent in agents %}
+        <option value="{{ agent.pk }}"{% if ticket.assigned_to_id == agent.pk %} selected{% endif %}>{{ agent.get_full_name|default:agent.email }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn--secondary">Assign</button></div>
+  </form>
+
+  <form method="post" action="{% url 'tickets:ticket_priority' ticket.pk %}" class="form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="change-priority">Priority</label>
+      <select name="priority" id="change-priority">
+        {% for value, label in priority_choices %}
+        <option value="{{ value }}"{% if ticket.priority == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn--secondary">Change priority</button></div>
+  </form>
+
+  {% if next_statuses %}
+  <form method="post" action="{% url 'tickets:ticket_status' ticket.pk %}" class="form">
+    {% csrf_token %}
+    <div class="field">
+      <label for="change-status">Move to</label>
+      <select name="status" id="change-status">
+        {% for value, label in next_statuses %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="resolution-note">Resolution note</label>
+      <textarea name="resolution_note" id="resolution-note" rows="3" maxlength="5000"></textarea>
+      <span class="field__help">Needed when you resolve the ticket. The requester sees it.</span>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn--primary">Change status</button></div>
+  </form>
+  {% else %}
+  <p class="text-muted">This ticket has no further status changes.</p>
+  {% endif %}
+</section>

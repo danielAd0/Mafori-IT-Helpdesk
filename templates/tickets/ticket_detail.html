@@ -7,6 +7,9 @@
              (Dan's visible_to() filters them out); agents and admins get both
     history  TicketHistory rows, oldest first. Values are raw codes (IN_PROGRESS)
              or an email for assignments, so they go through _value_label.html.
+  Milestone 5 (Jack) added three includes, marked below: reopen button (requester only),
+  comment form, and the IT actions panel (IT staff only). Extra context for them:
+    can_comment, can_reopen, and for IT staff: agents, next_statuses, priority_choices.
   Every user-typed value is auto-escaped. Never add |safe here.
 {% endcomment %}
 {% block title %}{{ ticket.reference }}: {{ ticket.subject }}{% endblock %}
@@ -37,6 +40,9 @@
       </section>
     {% endif %}
 
+    {# Jack (Milestone 5): reopen button, shown only to the requester of a resolved ticket #}
+    {% include "tickets/partials/_reopen.html" %}
+
     <section class="card" aria-labelledby="description-heading">
       <h2 id="description-heading">Description</h2>
       <div class="prose">{{ ticket.description|linebreaks }}</div>
@@ -57,6 +63,9 @@
         <p class="text-muted">No comments yet. When IT replies, it will appear here.</p>
       {% endfor %}
     </section>
+
+    {# Jack (Milestone 5): comment form, shown while the ticket is not closed #}
+    {% include "tickets/partials/_comment_form.html" %}
 
     <section aria-labelledby="history-heading" class="section">
       <h2 id="history-heading">History</h2>
@@ -100,6 +109,9 @@
         {% if ticket.location %}<div><dt>Location</dt><dd>{{ ticket.location }}</dd></div>{% endif %}
       </dl>
     </div>
+
+    {# Jack (Milestone 5): IT actions panel, shown to IT staff on tickets that are not closed #}
+    {% if user.is_it_staff and agents %}{% include "tickets/partials/_staff_actions.html" %}{% endif %}
   </aside>
 </div>
 {% endblock %}
