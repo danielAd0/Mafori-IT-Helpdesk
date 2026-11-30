@@ -17,7 +17,7 @@ REAL_LOCATIONS = [
     "Groblersdal",
     "Kimberly",
     "King William's Town",
-    "Kronstad",
+    "Kroonstad",
     "Lynnwood Headquaters",
     "Maluti-A-Phufong",
     "Makhado",
