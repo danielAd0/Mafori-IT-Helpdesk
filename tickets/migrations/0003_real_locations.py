@@ -15,11 +15,11 @@ REAL_LOCATIONS = [
     "Centurion",
     "George",
     "Groblersdal",
-    "Kimberly",
+    "Kimberley",
     "King William's Town",
     "Kroonstad",
-    "Lynnwood Headquaters",
-    "Maluti-A-Phufong",
+    "Lynnwood Headquarters",
+    "Maluti-a-Phofung",
     "Makhado",
     "Mokopane",
     "Phalaborwa",
@@ -34,6 +34,7 @@ REAL_LOCATIONS = [
     "Other",
 ]
 
+
 RETIRED_PLACEHOLDERS = [
     "Head office - Ground floor",
     "Head office - 1st floor",
@@ -42,7 +43,6 @@ RETIRED_PLACEHOLDERS = [
     "Reception",
     "Remote (working from home)",
 ]
-
 
 def use_real_locations(apps, schema_editor):
     Location = apps.get_model("tickets", "Location")
@@ -54,7 +54,10 @@ def use_real_locations(apps, schema_editor):
         else:
             location.sort_order = sort_order
             location.save(update_fields=["sort_order"])
-        Location.objects.filter(name__in=RETIRED_PLACEHOLDERS).update(is_active=False, sort_order=5000)
+
+    Location.objects.filter(name__in=RETIRED_PLACEHOLDERS).update(
+        is_active=False, sort_order=5000
+    )
 
 
 class Migration(migrations.Migration):
