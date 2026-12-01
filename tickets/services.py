@@ -20,7 +20,6 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 
-from .emailing import notify_assigned
 from .models import Ticket, TicketComment, TicketHistory
 
 Status = Ticket.Status
@@ -78,8 +77,6 @@ def assign_ticket(ticket, actor, agent):
 
     An IT agent can't assign a ticket to themselves, whoever logged it: another agent or an
     admin has to do it. Admins can assign tickets to anyone, themselves included.
-
-    The agent is emailed (if they want that) once the change has been saved.
     """
     _require_it_staff(actor)
     if agent is None or not agent.is_active or not agent.is_it_staff:
@@ -102,7 +99,6 @@ def assign_ticket(ticket, actor, agent):
         _record(ticket, actor, Field.STATUS, Status.OPEN, Status.ASSIGNED)
 
     ticket.save(update_fields=fields)
-    notify_assigned(ticket, agent, actor)
     return ticket
 
 
