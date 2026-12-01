@@ -91,6 +91,8 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # Jack: the unassigned-ticket count for the sidebar badge (IT staff only)
+                "tickets.context.it_queue_badge",
             ],
         },
     },
