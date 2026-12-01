@@ -1,0 +1,13 @@
+{% autoescape off %}Hi {{ recipient.first_name|default:"there" }},
+
+A ticket has been assigned to you.
+
+Ticket: {{ticket.reference}}
+Subject: {{ticket.subject}}
+Priority: {{ticket.get_priority_display}}
+Category: {{ticket.category.name}}
+{%if link%}
+Open it here: {{link}}
+{%endif%}
+Mafori IT Helpdesk
+{%endautoescape%}
