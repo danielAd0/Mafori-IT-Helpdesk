@@ -9,7 +9,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm, UserChangeForm
 
-from .models import Department, LoginEvent, User
+from .models import Department, EmailVerificationCode, LoginEvent, User
 
 
 class UserCreateForm(AdminUserCreationForm):
@@ -115,6 +115,25 @@ class LoginEventAdmin(admin.ModelAdmin):
     search_fields = ("email", "ip_address")
     date_hierarchy = "created_at"
     list_select_related = ("user",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(EmailVerificationCode)
+class EmailVerificationCodeAdmin(admin.ModelAdmin):
+    """Sign-up codes, for troubleshooting "I never got my code". Read-only; the codes themselves are never shown."""
+
+    list_display = ("user", "created_at", "expires_at", "attempts", "status", "ip_address")
+    search_fields = ("user__email", "ip_address")
+    list_select_related = ("user",)
+    exclude = ("code_hash",)
 
     def has_add_permission(self, request):
         return False
