@@ -1,0 +1,162 @@
+{% comment %}
+Agent dashboard (owner: Sifiso). Included by tickets/dashboard.html for IT staff.
+
+Context from Jack's dashboard view (names to agree with Jack):
+unassigned_count active tickets nobody has picked up
+my_open_count active tickets assigned to this agent (not resolved or closed)
+my_assigned_count ... of those, still "Assigned" (not started)
+my_in_progress_count ... of those, "In progress"
+urgent_count active tickets at HIGH or CRITICAL priority
+resolved_today_count tickets resolved since midnight
+my_tickets this agent's active tickets, most urgent first (up to 10)
+unassigned_tickets the most urgent unassigned tickets (up to 5)
+
+Buttons reuse Jack's existing addresses, so no new backend is needed for them:
+Start work / Resume POST status=IN_PROGRESS to tickets:ticket_status
+Claim POST agent=<this user> to tickets:ticket_assign. Admins only: agents can't
+    assign tickets to themselves (#25), so they get an Open link instead.
+    Resolve a link to the ticket page, because resolving needs a note
+    The hidden "next" field asks to come back here afterwards; until Jack's views
+    read it, they go to the ticket page as they do now.
+
+    Colour is kept for meaning only: numbers and cards are neutral, orange marks the
+    one thing to act on, and red only appears next to critical work.
+    {% endcomment %}
+    {% url 'tickets:queue' as queue_url %}
+
+    <section class="stat-grid" aria-label="Today at a glance">
+        <a class="stat-card{% if unassigned_count %} stat-card--attention{% endif %}"
+            href="{{ queue_url }}?show=unassigned">
+            <span class="stat-card__label">Unassigned</span>
+            <span class="stat-card__value">{{ unassigned_count|default:"0" }}</span>
+            <span class="stat-card__note">{% if unassigned_count %}Waiting for someone to pick them up{% else %}Everything has an owner{% endif %}</span>
+        </a>
+        <a class="stat-card" href="{{ queue_url }}?show=mine">
+            <span class="stat-card__label">Assigned to me</span>
+            <span class="stat-card__value">{{ my_open_count|default:"0" }}</span>
+            <span class="stat-card__note">{{ my_assigned_count|default:"0" }} not started · {{ my_in_progress_count|default:"0" }} in progress</span>
+        </a>
+        <a class="stat-card" href="{{ queue_url }}">
+            <span class="stat-card__label">{% if urgent_count %}<span class="dot dot--danger"
+                    aria-hidden="true"></span>{% endif %}High and critical</span>
+            <span class="stat-card__value">{{ urgent_count|default:"0" }}</span>
+            <span class="stat-card__note">Active tickets at the top of the queue</span>
+        </a>
+        <a class="stat-card" href="{{ queue_url }}?status=RESOLVED">
+            <span class="stat-card__label">Resolved today</span>
+            <span class="stat-card__value">{{ resolved_today_count|default:"0" }}</span>
+            <span class="stat-card__note">Since midnight, by the whole team</span>
+        </a>
+    </section>
+
+    <div class="dash-grid">
+        <section class="card dash-panel" aria-labelledby="mine-heading">
+            <div class="dash-panel__head">
+                <div>
+                    <h2 id="mine-heading">Assigned to me</h2>
+                    <p class="text-muted">Your active tickets, most urgent first.</p>
+                </div>
+                <a class="dash-panel__link" href="{{ queue_url }}?show=mine">View in queue</a>
+            </div>
+
+            {% if my_tickets %}
+            <div class="table-wrap table-wrap--flush">
+                <table class="table table--stack">
+                    <caption class="visually-hidden">Tickets assigned to you</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Ticket</th>
+                            <th scope="col">Subject</th>
+                            <th scope="col">Priority</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Requester</th>
+                            <th scope="col"><span class="visually-hidden">Next step</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ticket in my_tickets %}
+                        <tr class="{% if ticket.priority == 'CRITICAL' %}queue-row--critical{% endif %}">
+                            <td data-label="Ticket"><a class="ticket-ref"
+                                    href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a></td>
+                            <td data-label="Subject">
+                                <div>
+                                    <span class="table__subject">{{ ticket.subject }}</span>
+                                    <span class="table__meta">{{ ticket.category.name }} · <time
+                                            datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M" }}</time></span>
+                                </div>
+                            </td>
+                            <td data-label="Priority">{% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}</td>
+                            <td data-label="Status">{% include "partials/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}</td>
+                            <td data-label="Requester">{{ ticket.requester.get_full_name|default:ticket.requester.email }}</td>
+                            <td data-label="Next step" class="table__action">
+                                {% if ticket.status == "ASSIGNED" or ticket.status == "ON_HOLD" %}
+                                <form method="post" action="{% url 'tickets:ticket_status' ticket.pk %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="IN_PROGRESS">
+                                    <input type="hidden" name="next" value="{{ request.path }}">
+                                    <button type="submit" class="btn btn--secondary btn--sm">{% if ticket.status == "ON_HOLD" %}Resume{% else %}Start work{% endif %}</button>
+                                </form>
+                                {% elif ticket.status == "IN_PROGRESS" %}
+                                <a class="btn btn--quiet btn--sm"
+                                    href="{% url 'tickets:ticket_detail' ticket.pk %}#actions-heading">Resolve</a>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="dash-empty">
+                <p><strong>Nothing assigned to you.</strong></p>
+                <p class="text-muted">Pick something up from the unassigned list.</p>
+            </div>
+            {% endif %}
+        </section>
+
+        <section class="card dash-panel" aria-labelledby="pool-heading">
+            <div class="dash-panel__head">
+                <div>
+                    <h2 id="pool-heading">Unassigned <span class="count">{{ unassigned_count|default:"0" }}</span></h2>
+                    <p class="text-muted">Most urgent first.{% if user.role == "ADMIN" %} Claim one to take it on.{% else %} Another agent or an admin assigns these.{% endif %}</p>
+                </div>
+            </div>
+
+            {% if unassigned_tickets %}
+            <ul class="pool">
+                {% for ticket in unassigned_tickets %}
+                <li class="pool__item">
+                    <div class="pool__top">
+                        <a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a>
+                        {% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}
+                    </div>
+                    <p class="pool__subject"><a href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.subject }}</a></p>
+                    <div class="pool__bottom">
+                        <span class="table__meta">{{ ticket.category.name }} · {{ ticket.requester.get_full_name|default:ticket.requester.email }} · <time
+                                datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M" }}</time></span>
+                        {% if user.role == "ADMIN" %}
+                        <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="agent" value="{{ user.pk }}">
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" class="btn btn--secondary btn--sm">Claim<span class="visually-hidden"> {{ ticket.reference }}</span></button>
+                        </form>
+                        {% else %}
+                        <a class="btn btn--secondary btn--sm" href="{% url 'tickets:ticket_detail' ticket.pk %}">Open<span class="visually-hidden"> {{ ticket.reference }}</span></a>
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% if unassigned_count > unassigned_tickets|length %}
+            <p class="dash-panel__foot"><a href="{{ queue_url }}?show=unassigned">See all {{ unassigned_count }} in the
+                    queue</a></p>
+            {% endif %}
+            {% else %}
+            <div class="dash-empty">
+                <p><strong>No unassigned tickets.</strong></p>
+                <p class="text-muted">New tickets will show up here.</p>
+            </div>
+            {% endif %}
+        </section>
+    </div>

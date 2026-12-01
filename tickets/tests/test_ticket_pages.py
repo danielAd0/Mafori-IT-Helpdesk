@@ -123,7 +123,7 @@ class TicketDetailPageTests(TicketPagesTestCase):
             old_value="",
             new_value="thandi@maforigroup.co.za",
         )
-        self.assertContains(self.detail(), "Assigned to thandi@maforigroup.co.za")
+        self.assertContains(self.detail(), "assigned the ticket to <strong>thandi@maforigroup.co.za</strong>")
 
     def test_details_panel(self):
         response = self.detail()
