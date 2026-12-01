@@ -7,6 +7,56 @@ on:
   pull_request:
 
 jobs:
+  # Company policy: AI tools must never appear as an author or co-author of a commit.
+  # Fails the PR if any of its commits (or the PR description) credit an AI.
+  # Only checks new commits, so older history doesn't fail every build.
+  no-ai-authors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: No AI authors or co-authors
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          PR_TEXT: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          # Signs an AI tool was credited: its email, a Co-authored-by line naming it,
+          # or the session/footer lines AI coding tools add.
+          pattern='noreply@anthropic\.com|co-authored-by:.*(claude|anthropic|copilot|chatgpt|openai|gemini)|claude-session:|generated with \[?claude'
+
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$BASE..$HEAD"
+          elif [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="origin/main..$GITHUB_SHA"   # new branch or force-push: only its own commits
+          else
+            range="$BEFORE..$GITHUB_SHA"
+          fi
+
+          found=$(git log --format='commit %h by %an <%ae>, committed by %cn <%ce>%n%B' "$range" \
+                  | grep -inE "$pattern" || true)
+          if printf '%s' "$PR_TEXT" | grep -iqE "$pattern"; then
+            found="$found"$'\n'"(the pull request description)"
+          fi
+
+          if [ -n "$found" ]; then
+            echo "::error::An AI tool is credited as an author or co-author. Company policy doesn't allow that."
+            echo "Found in:"
+            echo "$found"
+            echo
+            echo "Fix:"
+            echo "  - PR description: edit it on GitHub and remove the AI line, then re-run the checks."
+            echo "  - Last commit only: git commit --amend --reset-author  (delete the AI lines), then git push --force-with-lease"
+            echo "  - Older commits: git rebase -i origin/main, choose 'reword' on each, then git push --force-with-lease"
+            exit 1
+          fi
+          echo "No AI authors or co-authors in $range."
+
   checks:
     runs-on: ubuntu-latest
 
