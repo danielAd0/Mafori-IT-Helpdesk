@@ -6,10 +6,15 @@ It has to exist before the very first migration, because Django can't swtich
 to a custom user model later without rebuilding the database.
 """
 
+import secrets
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Lower
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 
 class Department(models.Model):
@@ -187,3 +192,133 @@ class LoginEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Login events can't be deleted.")
+
+
+class TooManyCodes(Exception):
+    """Raised when someone asks for more sign-up codes than the limits allow."""
+
+
+class EmailVerificationCodeQuerySet(models.QuerySet):
+    """
+    Helpers for sign-up codes (owner: Dan). Jack's sign-up service calls these:
+
+        code_obj, code = EmailVerificationCode.objects.issue(user, ip_address=ip)  # email `code`
+        if EmailVerificationCode.objects.check_code(user, typed_code): ...          # activate the user
+    """
+
+    def active(self):
+        """Codes that can still be used: not used, not expired, tries left."""
+        return self.filter(
+            used_at__isnull=True,
+            expires_at__gt=timezone.now(),
+            attempts__lt=self.model.MAX_ATTEMPTS,
+        )
+
+    def sent_recently(self, user=None, ip_address=None):
+        """Codes created in the last hour for this user and/or from this IP address."""
+        qs = self.filter(created_at__gte=timezone.now() - timedelta(hours=1))
+        if user is not None:
+            qs = qs.filter(user=user)
+        if ip_address is not None:
+            qs = qs.filter(ip_address=ip_address)
+        return qs
+
+    def can_send(self, user, ip_address=None):
+        """False if this user, or this IP address, has hit the hourly limit."""
+        if self.sent_recently(user=user).count() >= self.model.MAX_SENDS_PER_USER_PER_HOUR:
+            return False
+        if ip_address and self.sent_recently(ip_address=ip_address).count() >= self.model.MAX_SENDS_PER_IP_PER_HOUR:
+            return False
+        return True
+
+    @transaction.atomic
+    def issue(self, user, ip_address=None):
+        """
+        Make a new 6-digit code for this user and return (row, plain_code).
+        The plain code only exists in memory: email it, never store or log it.
+        Any older unused code for the user stops working. Raises TooManyCodes
+        when the hourly limits are reached.
+        """
+        # Lock the user's row so two quick "resend" clicks can't both slip past the limit
+        type(user).objects.select_for_update().filter(pk=user.pk).first()
+        if not self.can_send(user, ip_address):
+            raise TooManyCodes("Too many codes requested. Please wait a while and try again.")
+        now = timezone.now()
+        self.filter(user=user, used_at__isnull=True, expires_at__gt=now).update(expires_at=now)
+        plain = f"{secrets.randbelow(10**6):06d}"
+        row = self.create(
+            user=user,
+            code_hash=self.model.hash_code(user, plain),
+            expires_at=now + self.model.LIFETIME,
+            ip_address=ip_address or None,
+        )
+        return row, plain
+
+    @transaction.atomic
+    def check_code(self, user, typed):
+        """
+        True if `typed` matches the user's current code. Every wrong try counts;
+        after MAX_ATTEMPTS the code is dead and a new one must be requested.
+        A code works once: a correct check marks it used.
+        """
+        row = self.active().select_for_update().filter(user=user).order_by("-created_at").first()
+        if row is None:
+            return False
+        row.attempts += 1
+        typed = "".join((typed or "").split())  # "123 456" and " 123456 " both count
+        if constant_time_compare(row.code_hash, self.model.hash_code(user, typed)):
+            row.used_at = timezone.now()
+            row.save(update_fields=["attempts", "used_at"])
+            return True
+        row.save(update_fields=["attempts"])
+        return False
+
+
+class EmailVerificationCode(models.Model):
+    """
+    A 6-digit code emailed at sign-up to prove the person owns the address (owner: Dan).
+
+    Only a keyed hash of the code is stored (HMAC with the site's secret key), so the
+    table is useless to anyone who gets a copy of the database. Codes expire after
+    10 minutes, allow 5 tries and work once.
+    """
+
+    LIFETIME = timedelta(minutes=10)
+    MAX_ATTEMPTS = 5
+    MAX_SENDS_PER_USER_PER_HOUR = 3
+    MAX_SENDS_PER_IP_PER_HOUR = 10
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="verification_codes")
+    code_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True, verbose_name="requested from IP")
+
+    objects = EmailVerificationCodeQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "-created_at"], name="code_user_idx"),
+            models.Index(fields=["ip_address", "-created_at"], name="code_ip_idx"),
+        ]
+
+    def __str__(self):
+        return f"Code for {self.user} ({self.status})"
+
+    @staticmethod
+    def hash_code(user, plain):
+        # Tied to the user, so the same 6 digits give a different hash for everyone
+        return salted_hmac("accounts.EmailVerificationCode", f"{user.pk}:{plain}", algorithm="sha256").hexdigest()
+
+    @property
+    def status(self):
+        if self.used_at:
+            return "used"
+        if self.attempts >= self.MAX_ATTEMPTS:
+            return "too many tries"
+        if self.expires_at <= timezone.now():
+            return "expired"
+        return "waiting"
