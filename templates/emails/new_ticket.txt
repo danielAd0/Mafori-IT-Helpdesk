@@ -1,0 +1,13 @@
+{% autoescape off %}Hi {{ recipient.first_name|default:"there" }},
+
+{{ ticket.requester.get_full_name|default:ticket.requester.email }} has logged a new ticket.
+
+Ticket:   {{ ticket.reference }}
+Subject:  {{ ticket.subject }}
+Priority: {{ ticket.get_priority_display }}
+Category: {{ ticket.category.name }}
+{% if link %}
+Open it here: {{ link }}
+{% endif %}
+Mafori IT Helpdesk
+{% endautoescape %}
