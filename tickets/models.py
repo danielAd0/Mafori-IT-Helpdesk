@@ -10,8 +10,9 @@ Rules carried over from the design doc:
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
-from .managers import TicketCommentQuerySet, TicketQuerySet
+from .managers import EmailNotificationQuerySet, TicketCommentQuerySet, TicketQuerySet
 
 
 class Category(models.Model):
@@ -178,3 +179,75 @@ class TicketHistory(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Ticket history can't be deleted.")
+
+
+class EmailNotification(models.Model):
+    """
+    The email outbox (owner: Dan): one row per email the helpdesk should send.
+
+    Jack's code adds rows (see EmailNotificationQuerySet in managers.py) and sends them
+    through the email service, then calls mark_sent() or mark_failed(). Admins can see
+    everything that went out, and what failed and why, under Tickets -> Email notifications.
+    """
+
+    class Kind(models.TextChoices):
+        NEW_TICKET = "NEW_TICKET", "New ticket"
+        ASSIGNED = "ASSIGNED", "Assigned to you"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Waiting to send"
+        SENT = "SENT", "Sent"
+        FAILED = "FAILED", "Failed"
+
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="email_notifications")
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="email_notifications",
+    )
+    to_email = models.EmailField(
+        "sent to", help_text="Copied at the time, so the record stays true if the user's email changes."
+    )
+    subject = models.CharField(max_length=200)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    objects = EmailNotificationQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["status", "created_at"], name="email_outbox_idx")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(kind__in=["NEW_TICKET", "ASSIGNED"]), name="email_kind_valid"),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["PENDING", "SENT", "FAILED"]), name="email_status_valid"
+            ),
+            # Nobody gets two "new ticket" emails for the same ticket, even if the code fires twice
+            models.UniqueConstraint(
+                fields=["ticket", "recipient", "kind"],
+                condition=models.Q(kind="NEW_TICKET"),
+                name="email_one_new_ticket_each",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} to {self.to_email} ({self.get_status_display()})"
+
+    def mark_sent(self):
+        self.status = self.Status.SENT
+        self.attempts += 1
+        self.sent_at = timezone.now()
+        self.last_error = ""
+        self.save(update_fields=["status", "attempts", "sent_at", "last_error"])
+
+    def mark_failed(self, error):
+        self.status = self.Status.FAILED
+        self.attempts += 1
+        self.last_error = str(error)[:2000]
+        self.save(update_fields=["status", "attempts", "last_error"])

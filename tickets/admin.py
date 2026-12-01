@@ -8,7 +8,7 @@ the app's own pages, which record every change.
 
 from django.contrib import admin
 
-from .models import Category, Location, Ticket, TicketComment, TicketHistory
+from .models import Category, EmailNotification, Location, Ticket, TicketComment, TicketHistory
 
 
 @admin.register(Category)
@@ -96,6 +96,36 @@ class TicketHistoryAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(EmailNotification)
+class EmailNotificationAdmin(admin.ModelAdmin):
+    """What the helpdesk emailed, to whom, and what failed. Read-only, apart from "Try again"."""
+
+    list_display = ("created_at", "kind", "ticket", "to_email", "status", "attempts", "sent_at")
+    list_filter = ("status", "kind")
+    search_fields = ("to_email", "subject")
+    date_hierarchy = "created_at"
+    list_select_related = ("ticket",)
+    readonly_fields = [f.name for f in EmailNotification._meta.fields]
+    actions = ["try_again"]
+
+    @admin.action(description="Try again (send the selected failed emails again)")
+    def try_again(self, request, queryset):
+        count = queryset.filter(status=EmailNotification.Status.FAILED).update(
+            status=EmailNotification.Status.PENDING, attempts=0, last_error=""
+        )
+        self.message_user(request, f"{count} email(s) will be sent again.")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        # Viewing is allowed; the fields are all read-only
+        return obj is None
 
     def has_delete_permission(self, request, obj=None):
         return False
