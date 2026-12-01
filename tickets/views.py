@@ -12,6 +12,7 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from .emailing import notify_new_ticket
 from .forms import AssignForm, CategoryForm, CommentForm, PriorityForm, StatusForm, TicketForm, it_staff_users
 from .models import Category, Ticket, TicketComment
 from .permissions import it_staff_required
@@ -41,6 +42,7 @@ def ticket_create(request):
             ticket = form.save(commit=False)
             ticket.requester = request.user  # never taken from the form
             ticket.save()
+            notify_new_ticket(ticket)  # emails IT staff; a failure here never stops the ticket being logged
             messages.success(request, f"Ticket {ticket.reference} logged.")
             return redirect("tickets:ticket_detail", pk=ticket.pk)
     else:
