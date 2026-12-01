@@ -108,3 +108,58 @@ class TicketCommentQuerySet(models.QuerySet):
         if user.is_it_staff:
             return self.all()
         return self.filter(is_internal=False, ticket__requester=user)
+
+
+class EmailNotificationQuerySet(models.QuerySet):
+    """
+    The email outbox (owner: Dan). Jack's code queues emails with the two queue_*
+    helpers and sends whatever to_send() returns; nothing here talks to an email service.
+
+    Examples:
+        EmailNotification.objects.queue_new_ticket(ticket)
+        EmailNotification.objects.queue_assigned(ticket, agent=new_agent, by=request.user)
+        for note in EmailNotification.objects.to_send(): ...
+    """
+
+    def to_send(self, max_attempts=5):
+        """Emails still to go: new ones, plus failed ones that haven't hit the retry limit. Oldest first."""
+        status = self.model.Status
+        return (
+            self.filter(
+                models.Q(status=status.PENDING) | models.Q(status=status.FAILED, attempts__lt=max_attempts),
+            )
+            .select_related("ticket", "recipient")
+            .order_by("created_at", "id")
+        )
+
+    def queue_new_ticket(self, ticket):
+        """
+        One email per IT person who wants new-ticket emails, except whoever logged it.
+        Safe to call twice for the same ticket: nobody gets a second copy.
+        """
+        from accounts.models import User
+
+        recipients = User.objects.new_ticket_recipients().exclude(pk=ticket.requester_id)
+        notes = [
+            self.model(
+                kind=self.model.Kind.NEW_TICKET,
+                ticket=ticket,
+                recipient=person,
+                to_email=person.email,
+                subject=f"New ticket {ticket.reference}: {ticket.subject}"[:200],
+            )
+            for person in recipients
+        ]
+        return self.bulk_create(notes, ignore_conflicts=True)
+
+    def queue_assigned(self, ticket, agent, by=None):
+        """One email to the agent a ticket was just assigned to, unless they assigned it themselves."""
+        if agent is None or not agent.wants_assigned_email() or (by is not None and by.pk == agent.pk):
+            return None
+        return self.create(
+            kind=self.model.Kind.ASSIGNED,
+            ticket=ticket,
+            recipient=agent,
+            to_email=agent.email,
+            subject=f"Assigned to you: {ticket.reference} {ticket.subject}"[:200],
+        )

@@ -60,6 +60,7 @@ class UserAdmin(BaseUserAdmin):
         (None, {"fields": ("email", "password")}),
         ("Person", {"fields": ("first_name", "last_name", "department", "phone_ext")}),
         ("Access", {"fields": ("role", "is_active", "must_change_password", "failed_logins")}),
+        ("Emails (IT staff only)", {"fields": ("notify_new_tickets", "notify_assigned")}),
         ("Dates", {"fields": ("last_login", "date_joined")}),
     )
     add_fieldsets = (

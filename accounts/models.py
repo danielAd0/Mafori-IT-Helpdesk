@@ -47,6 +47,17 @@ class UserManager(BaseUserManager):
             raise ValueError("A superuser must have the ADMIN role.")
         return self._create_user(email, password, **extra_fields)
 
+    def new_ticket_recipients(self):
+        """
+        Who gets an email when a ticket is logged: active IT staff (agents and admins)
+        who have "Email me about new tickets" ticked and a real email address.
+        """
+        return self.filter(
+            is_active=True,
+            role__in=[User.Role.AGENT, User.Role.ADMIN],
+            notify_new_tickets=True,
+        ).exclude(email="")
+
     def get_by_natural_key(self, email):
         # Login is case-insensitive: "Thandi@MaforiGroup.co.za" finds thandi@maforigroup.co.za
         return self.get(email__iexact=(email or "").strip())
@@ -77,6 +88,17 @@ class User(AbstractUser):
     failed_logins = models.PositiveSmallIntegerField(
         default=0,
         help_text="Wrong passwords in a row. The login view locks the account at 5; set to 0 to unlock.",
+    )
+    # Email settings. Only used for IT staff (agents and admins); employees never get these.
+    notify_new_tickets = models.BooleanField(
+        "email me about new tickets",
+        default=True,
+        help_text="IT staff: get an email whenever anyone logs a ticket.",
+    )
+    notify_assigned = models.BooleanField(
+        "email me when a ticket is assigned to me",
+        default=True,
+        help_text="IT staff: get an email when a ticket is assigned to you.",
     )
 
     USERNAME_FIELD = "email"
@@ -109,6 +131,10 @@ class User(AbstractUser):
     def is_it_staff(self):
         """Agents and admins: can see every ticket and work the queue."""
         return self.is_active and self.role in (self.Role.AGENT, self.Role.ADMIN)
+
+    def wants_assigned_email(self):
+        """True if this person should get an email when a ticket is assigned to them."""
+        return self.is_it_staff and self.notify_assigned and bool(self.email)
 
     def __str__(self):
         return self.get_full_name() or self.email
