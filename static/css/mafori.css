@@ -858,6 +858,46 @@ a:hover {
   color: var(--auth-muted-dark);
 }
 
+.auth__help a {
+  color: #ffb066;
+}
+
+.auth__help--tight {
+  margin-top: 0.5rem;
+}
+
+/* Sign-up pages (templates/accounts/signup.html, signup_verify.html) */
+.auth-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.75rem;
+}
+
+@media (max-width: 30rem) {
+  .auth-field-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auth__email {
+  color: #fff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The code box has no icon, so no room is left for one */
+.auth-field__box input.auth-code {
+  padding: 0.9rem 1rem;
+  text-align: center;
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4em;
+}
+
+.auth-field__box input.auth-code::placeholder {
+  color: #7a7a7a;
+}
+
 .auth-field__error {
   color: #ffb4ab;
   margin: 0.5rem 0 0;
@@ -1268,6 +1308,7 @@ form.split__main {
 }
 
 @media (max-width: 46rem) {
+
   .filters__field,
   .filters__field select {
     width: 100%;
@@ -1855,22 +1896,7 @@ form.split__main {
   color: var(--text);
 }
 
-/* Home / overview */
-.overview-head {
-  margin-bottom: var(--space-5);
-}
-
-.overview-head__hello {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.overview-head h1 {
-  font-size: clamp(2.25rem, 4vw, 3rem);
-  font-weight: 500;
-  margin: 0;
-}
-
+/* Shortcut cards (employee dashboard) */
 .quick-grid {
   display: grid;
   gap: var(--space-4);

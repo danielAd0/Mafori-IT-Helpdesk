@@ -7,11 +7,15 @@ database, so the layout is checked even before Jack's pages exist.
     python manage.py test tickets.tests.test_templates
 """
 
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
 from django.contrib.auth.models import AnonymousUser
+from django.template import TemplateDoesNotExist
 from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase
 
-from accounts.forms import ChangePasswordForm, LoginForm
+from accounts.forms import ChangePasswordForm, LoginForm, SignupForm, VerifyCodeForm
 from accounts.lockout import INVALID_MESSAGE
 from accounts.models import User
 
@@ -83,11 +87,11 @@ class BaseLayoutTests(SimpleTestCase):
 class LoginPageTests(SimpleTestCase):
     """templates/accounts/login.html with Jack's LoginForm (no database needed)."""
 
-    def render_login(self, error=None, data=None):
+    def render_login(self, error=None, data=None, signup_enabled=False):
         request = RequestFactory().get("/accounts/login/")
         request.user = AnonymousUser()
         form = LoginForm(data) if data is not None else LoginForm()
-        context = {"form": form, "error": error, "next": "/tickets/"}
+        context = {"form": form, "error": error, "next": "/tickets/", "signup_enabled": signup_enabled}
         return render_to_string("accounts/login.html", context, request=request)
 
     def test_fields_match_jacks_form(self):
@@ -118,8 +122,17 @@ class LoginPageTests(SimpleTestCase):
         self.assertNotIn("<script>x</script>", html)
 
     def test_no_self_sign_up(self):
-        # Accounts are created by an admin, never by visitors
-        self.assertNotIn("sign up", self.render_login().lower())
+        # With SIGNUP_ENABLED off (the default), accounts are only created by an admin
+        html = self.render_login()
+        self.assertNotIn("sign up", html.lower())
+        self.assertNotIn("/accounts/signup/", html)
+        self.assertIn("Contact the IT team", html)
+
+    def test_sign_up_link_when_switched_on(self):
+        html = self.render_login(signup_enabled=True)
+        self.assertIn('href="/accounts/signup/"', html)
+        self.assertIn("Create an account", html)
+        self.assertNotIn("No account yet", html)
 
     def test_show_password_button_is_hidden_without_javascript(self):
         html = self.render_login()
@@ -161,3 +174,158 @@ class ChangePasswordPageTests(SimpleTestCase):
         html = self.render_page(forced=True)
         self.assertIn('action="/accounts/logout/"', html)
         self.assertIn("csrfmiddlewaretoken", html)
+
+
+class SignupPageTests(SimpleTestCase):
+    """templates/accounts/signup.html and signup_verify.html with Jack's forms (no database needed)."""
+
+    def render(self, template, context):
+        request = RequestFactory().get("/accounts/signup/")
+        request.user = AnonymousUser()
+        return render_to_string(template, context, request=request)
+
+    def render_signup(self, data=None):
+        form = SignupForm(data) if data is not None else SignupForm()
+        if data is not None:
+            form.is_valid()
+        return self.render("accounts/signup.html", {"form": form})
+
+    def test_fields_match_jacks_form(self):
+        html = self.render_signup()
+        for name in ("first_name", "last_name", "email", "password1", "password2"):
+            self.assertIn(f'name="{name}"', html)
+        self.assertEqual(html.count('autocomplete="new-password"'), 2)
+        self.assertIn("csrfmiddlewaretoken", html)
+        self.assertIn('method="post"', html)
+
+    def test_shows_the_password_rules(self):
+        self.assertIn('id="password-rules"', self.render_signup())
+
+    def test_errors_are_tied_to_their_fields(self):
+        html = self.render_signup(
+            {"first_name": "", "last_name": "Nkosi", "email": "thandi@gmail.com", "password1": "a", "password2": "b"}
+        )
+        self.assertIn('id="first-name-error"', html)
+        self.assertIn('aria-describedby="first-name-error"', html)
+        self.assertIn('id="email-error"', html)
+        self.assertIn("work email address", html)
+        self.assertIn('id="password2-error"', html)
+
+    def test_typed_passwords_are_never_sent_back(self):
+        html = self.render_signup(
+            {"first_name": "T", "last_name": "N", "email": "t@gmail.com", "password1": "Secret-9x7", "password2": "x"}
+        )
+        self.assertNotIn("Secret-9x7", html)
+
+    def test_typed_name_is_kept_and_escaped(self):
+        html = self.render_signup(
+            {"first_name": '"><script>x</script>', "last_name": "N", "email": "", "password1": ""}
+        )
+        self.assertNotIn("<script>x</script>", html)
+
+    def test_verify_page(self):
+        html = self.render(
+            "accounts/signup_verify.html", {"form": VerifyCodeForm(), "email": "thandi@maforigroup.co.za"}
+        )
+        self.assertIn('name="code"', html)
+        self.assertIn('autocomplete="one-time-code"', html)
+        self.assertIn("thandi@maforigroup.co.za", html)
+        self.assertIn("csrfmiddlewaretoken", html)
+        self.assertIn('href="/accounts/signup/"', html)
+
+    def test_verify_page_shows_the_code_error(self):
+        form = VerifyCodeForm({"code": "12ab"})
+        form.is_valid()
+        html = self.render("accounts/signup_verify.html", {"form": form, "email": "t@maforigroup.co.za"})
+        self.assertIn('id="code-error"', html)
+        self.assertIn('aria-invalid="true"', html)
+
+
+class EmployeeDashboardTests(SimpleTestCase):
+    """templates/tickets/partials/_dashboard_employee.html, with and without Jack's counts."""
+
+    def render(self, context):
+        return render_to_string("tickets/partials/_dashboard_employee.html", context)
+
+    def ticket(self, status, label):
+        return SimpleNamespace(
+            pk=7,
+            reference="MAF-000007",
+            subject="Printer jammed",
+            category=SimpleNamespace(name="Hardware"),
+            status=status,
+            get_status_display=label,
+            updated_at=datetime(2026, 12, 2, 9, 30, tzinfo=UTC),
+        )
+
+    def test_shortcuts_until_the_view_sends_counts(self):
+        html = self.render({})
+        self.assertIn("quick-card", html)
+        self.assertNotIn("stat-card", html)
+
+    def test_counts_and_latest_updates(self):
+        counts = {"open": 3, "waiting": 1, "resolved": 1, "total": 9}
+        html = self.render({"my_counts": counts, "recent_tickets": [self.ticket("RESOLVED", "Resolved")]})
+        self.assertIn("stat-card", html)
+        self.assertIn("1 waiting for IT to pick up", html)
+        self.assertIn("MAF-000007", html)
+        self.assertIn("#reopen-heading", html)  # a resolved ticket offers "Check fix"
+
+    def test_no_tickets_yet(self):
+        counts = {"open": 0, "waiting": 0, "resolved": 0, "total": 0}
+        html = self.render({"my_counts": counts, "recent_tickets": []})
+        self.assertIn("You haven't logged any tickets yet.", html)
+
+
+class NewEmailTemplateTests(SimpleTestCase):
+    """templates/emails/resolved.txt and comment.txt (plain text, so nothing is HTML-escaped)."""
+
+    def setUp(self):
+        self.ticket = SimpleNamespace(
+            reference="MAF-000007",
+            subject="Printer & scanner jammed",
+            resolution_note="Cleared the paper tray.",
+        )
+        self.recipient = SimpleNamespace(first_name="Lerato")
+
+    def test_resolved_email(self):
+        text = render_to_string(
+            "emails/resolved.txt",
+            {"ticket": self.ticket, "recipient": self.recipient, "link": "https://example.test/tickets/7/"},
+        )
+        self.assertTrue(text.startswith("Hi Lerato,"))
+        self.assertIn("Printer & scanner jammed", text)  # not turned into &amp;
+        self.assertIn("Cleared the paper tray.", text)
+        self.assertIn("Reopen this ticket", text)
+        self.assertIn("https://example.test/tickets/7/", text)
+
+    def test_resolved_email_without_a_link_or_note(self):
+        self.ticket.resolution_note = ""
+        text = render_to_string("emails/resolved.txt", {"ticket": self.ticket, "recipient": self.recipient, "link": ""})
+        self.assertNotIn("Open it here", text)
+        self.assertNotIn("How it was resolved", text)
+
+    def test_comment_email(self):
+        author = SimpleNamespace(get_full_name="Sipho Dlamini", email="sipho@maforigroup.co.za")
+        comment = SimpleNamespace(author=author, body="Can you try restarting it?")
+        text = render_to_string(
+            "emails/comment.txt",
+            {"ticket": self.ticket, "recipient": self.recipient, "comment": comment, "link": ""},
+        )
+        self.assertTrue(text.startswith("Hi Lerato,"))
+        self.assertIn("Sipho Dlamini replied on MAF-000007", text)
+        self.assertIn("Can you try restarting it?", text)
+
+
+class HomePageCleanupTests(SimpleTestCase):
+    """The temporary home.html is gone; every "home" link goes to the dashboard."""
+
+    def test_home_template_is_deleted(self):
+        with self.assertRaises(TemplateDoesNotExist):
+            render_to_string("home.html")
+
+    def test_sidebar_dashboard_link(self):
+        request = RequestFactory().get("/tickets/")
+        request.user = User(email="thandi@maforigroup.co.za", first_name="Thandi", role=User.Role.EMPLOYEE)
+        html = render_to_string("base.html", request=request)
+        self.assertIn('href="/tickets/dashboard/"', html)

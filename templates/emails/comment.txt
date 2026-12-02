@@ -1,0 +1,16 @@
+{% comment %}
+  "New reply" (owner: Sifiso for the wording). Sent to the requester and/or the assigned agent
+  when someone else adds a PUBLIC comment. Internal notes never send this email.
+  Context from tickets/emailing.py build_body(): ticket, recipient, link, plus
+  comment (note.comment), which Jack needs to add to the context for this kind.
+  Plain text: autoescape is off because this is not HTML.
+{% endcomment %}{% autoescape off %}Hi {{ recipient.first_name|default:"there" }},
+
+{{ comment.author.get_full_name|default:comment.author.email|default:"Someone" }} replied on {{ ticket.reference }}: {{ ticket.subject }}
+
+{{ comment.body|truncatechars:1000 }}
+{% if link %}
+Read and reply here: {{ link }}
+{% endif %}
+Mafori IT Helpdesk
+{% endautoescape %}
