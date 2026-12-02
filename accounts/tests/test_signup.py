@@ -23,6 +23,10 @@ class MailTestCase(TestCase):
         sender = patch("tickets.emailing.send_email")
         self.send = sender.start()
         self.addCleanup(sender.stop)
+        # The real code sends in a background thread; the tests run it straight away.
+        background = patch("accounts.signup._in_background", side_effect=lambda function, *args: function(*args))
+        background.start()
+        self.addCleanup(background.stop)
 
     def last_code(self):
         return re.search(r"\b(\d{6})\b", self.send.call_args.args[2]).group(1)
@@ -44,6 +48,15 @@ class StartSignupTests(MailTestCase):
         self.assertEqual(self.send.call_args.args[0], EMAIL)
         self.assertEqual(len(self.last_code()), 6)
 
+    def test_the_email_is_sent_in_the_background_not_during_the_request(self):
+        with patch("accounts.signup._in_background") as background:
+            self.signup()
+        background.assert_called_once()
+        self.send.assert_not_called()
+        function, *args = background.call_args.args
+        function(*args)
+        self.send.assert_called_once()
+
     def test_the_address_is_lowercased(self):
         self.signup(email="New@MaforiGroup.co.za")
         self.assertTrue(PendingSignup.objects.filter(email=EMAIL).exists())
@@ -53,6 +66,12 @@ class StartSignupTests(MailTestCase):
         self.signup()
         self.assertFalse(PendingSignup.objects.exists())
         self.send.assert_not_called()
+
+    def test_an_existing_account_still_pays_for_hashing_the_password(self):
+        User.objects.create_user(EMAIL, "Old-pass-2026")
+        with patch("accounts.signup.make_password") as hashing:
+            self.signup()
+        hashing.assert_called_once_with(PASSWORD)
 
     def test_a_switched_off_account_gets_no_code_either(self):
         User.objects.create_user(EMAIL, "Old-pass-2026", is_active=False)
@@ -65,6 +84,15 @@ class StartSignupTests(MailTestCase):
         for _ in range(PendingSignup.MAX_PER_EMAIL_PER_HOUR + 1):
             self.signup()
         self.assertEqual(self.send.call_count, PendingSignup.MAX_PER_EMAIL_PER_HOUR)
+
+    def test_hitting_the_limit_is_logged_without_the_address(self):
+        for _ in range(PendingSignup.MAX_PER_EMAIL_PER_HOUR):
+            self.signup()
+        with self.assertLogs("accounts.signup", "INFO") as logs:
+            self.signup()
+        output = "\n".join(logs.output)
+        self.assertIn("limit", output)
+        self.assertNotIn(EMAIL, output)
 
     def test_an_email_service_failure_never_raises(self):
         self.send.side_effect = EmailError("down")
@@ -143,12 +171,13 @@ class VerifySignupTests(MailTestCase):
         self.assertTrue(user.check_password("Admin-made-2026"))
         self.assertIsNone(verify_signup(email=EMAIL, code=code))
 
-    def test_a_blank_hash_row_never_makes_a_usable_account(self):
+    def test_the_new_user_gets_the_password_hash_saved_in_the_row(self):
         self.signup()
         row = PendingSignup.objects.get(email=EMAIL)
         PendingSignup.objects.filter(pk=row.pk).update(password_hash=make_password("Replaced-2026"))
         user = verify_signup(email=EMAIL, code=self.last_code())
         self.assertTrue(user.check_password("Replaced-2026"))
+        self.assertFalse(user.check_password(PASSWORD))
 
 
 @override_settings(SIGNUP_ENABLED=True, SIGNUP_ALLOWED_DOMAINS=["maforigroup.co.za"])
@@ -188,10 +217,15 @@ class SignupViewTests(MailTestCase):
         response = self.client.get(reverse("accounts:signup_verify"))
         self.assertRedirects(response, reverse("accounts:signup"))
 
+    def test_the_code_page_tells_people_to_check_spam(self):
+        self.client.post(reverse("accounts:signup"), self.data())
+        response = self.client.get(reverse("accounts:signup_verify"))
+        self.assertContains(response, "spam folder")
+
     def test_the_right_code_logs_the_person_in(self):
         self.client.post(reverse("accounts:signup"), self.data())
         response = self.client.post(reverse("accounts:signup_verify"), {"code": self.last_code()})
-        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertRedirects(response, reverse("tickets:dashboard"), fetch_redirect_response=False)
         user = User.objects.get(email=EMAIL)
         self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
 
