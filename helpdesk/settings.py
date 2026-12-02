@@ -91,7 +91,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                # Jack: the unassigned-ticket count for the sidebar badge (IT staff only)
+                # Jack: gives IT staff the "new tickets" count for the sidebar badge
                 "tickets.context.it_queue_badge",
             ],
         },
@@ -161,6 +161,21 @@ SESSION_COOKIE_AGE = 30 * 60
 SESSION_SAVE_EVERY_REQUEST = True  # each request pushes the 30 minutes forward
 SESSION_COOKIE_HTTPONLY = True  # JavaScript can't read the session cookie
 # HTTPS-only cookies are switched on for the live site in the HTTPS block below.
+
+# ---------------------------------------------------------------------------
+# Sign-up with an emailed code (Jack)
+# ---------------------------------------------------------------------------
+
+# Off until Mafori agrees that staff may create their own accounts. While it is off the
+# sign-up pages give a 404 and the login page shows no sign-up link.
+SIGNUP_ENABLED = env_bool("SIGNUP_ENABLED", False)
+
+# Only these email domains can sign up: a comma-separated list, e.g. "maforigroup.co.za,other.co.za"
+SIGNUP_ALLOWED_DOMAINS = [
+    domain.strip().lower()
+    for domain in env("SIGNUP_ALLOWED_DOMAINS", "maforigroup.co.za").split(",")
+    if domain.strip()
+]
 
 # ---------------------------------------------------------------------------
 # Language and time
