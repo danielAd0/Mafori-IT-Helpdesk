@@ -1,10 +1,17 @@
 {% extends "base.html" %}
 {% load static %}
 {% comment %}
-  Sign-up page (view: accounts.views.signup_view, Jack). Only exists while SIGNUP_ENABLED is on.
-  Context: form = accounts.forms.SignupForm
-  (first_name, last_name, email, password1, password2).
-  Style: Sifiso to polish; it reuses the sign-in page classes.
+Sign-up page (owner: Sifiso). View: accounts.views.signup_view (Jack).
+Only exists while SIGNUP_ENABLED is on; otherwise the view gives a 404.
+
+Context from Jack's view:
+form accounts.forms.SignupForm, fields first_name, last_name, email, password1, password2
+
+- Field names must stay exactly as the form expects; the view reads them by name.
+- Passwords are never put back into the page after an error (no value=""), only names and email.
+- Every error is tied to its field with aria-describedby, and marks it aria-invalid.
+- The password hint repeats the rules in settings.AUTH_PASSWORD_VALIDATORS. If those
+change, change the hint too.
 {% endcomment %}
 
 {% block title %}Create an account{% endblock %}
@@ -17,25 +24,93 @@
   <main id="main" class="auth__panel" tabindex="-1">
     <div class="auth__form-wrap">
       <h1 class="auth__title">Create an account</h1>
-      <p class="auth__intro">Use your Mafori Group work email. We'll send you a 6-digit code to confirm it.</p>
+      <p class="auth__intro">Use your Mafori Group work email. We'll send you a 6-digit code to confirm it's yours.</p>
 
       {% include "partials/_messages.html" %}
+
+      {% if form.non_field_errors %}
+      <div class="alert alert--error" role="alert">{{ form.non_field_errors.0 }}</div>
+      {% endif %}
 
       <form method="post" class="auth__form" novalidate>
         {% csrf_token %}
 
-        {% for field in form %}
-        <div class="auth-field">
-          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-          <div class="auth-field__box">
-            {{ field }}
-            {% if field.field.widget.input_type == "password" %}
-              {% include "partials/_password_toggle.html" with target=field.id_for_label %}
-            {% endif %}
+        <div class="auth-field-row">
+          <div class="auth-field">
+            <label for="{{ form.first_name.id_for_label }}">First name</label>
+            <div class="auth-field__box">
+              <svg class="auth-field__icon" aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+              <input type="text" name="{{ form.first_name.html_name }}" id="{{ form.first_name.id_for_label }}"
+                value="{{ form.first_name.value|default:'' }}" maxlength="150" autocomplete="given-name" required
+                autofocus {% if form.first_name.errors %}aria-invalid="true" aria-describedby="first-name-error" {% endif %}>
+            </div>
+            {% if form.first_name.errors %}<p class="auth-field__error" id="first-name-error">{{ form.first_name.errors.0 }}</p>{% endif %}
           </div>
-          {% for error in field.errors %}<p class="auth-field__error">{{ error }}</p>{% endfor %}
+
+          <div class="auth-field">
+            <label for="{{ form.last_name.id_for_label }}">Last name</label>
+            <div class="auth-field__box">
+              <svg class="auth-field__icon" aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.6" />
+                <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="1.6" />
+              </svg>
+              <input type="text" name="{{ form.last_name.html_name }}" id="{{ form.last_name.id_for_label }}"
+                value="{{ form.last_name.value|default:'' }}" maxlength="150" autocomplete="family-name" required {% if form.last_name.errors %}aria-invalid="true" aria-describedby="last-name-error" {% endif %}>
+            </div>
+            {% if form.last_name.errors %}<p class="auth-field__error" id="last-name-error">{{ form.last_name.errors.0 }}</p>{% endif %}
+          </div>
         </div>
-        {% endfor %}
+
+        <div class="auth-field">
+          <label for="{{ form.email.id_for_label }}">Work email</label>
+          <div class="auth-field__box">
+            <svg class="auth-field__icon" aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+              <path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+            <input type="email" name="{{ form.email.html_name }}" id="{{ form.email.id_for_label }}"
+              value="{{ form.email.value|default:'' }}" maxlength="254" autocomplete="username" inputmode="email"
+              required {% if form.email.errors %}aria-invalid="true" aria-describedby="email-error" {% endif %}>
+          </div>
+          {% if form.email.errors %}<p class="auth-field__error" id="email-error">{{ form.email.errors.0 }}</p>{% endif %}
+        </div>
+
+        <div class="auth-field">
+          <label for="{{ form.password1.id_for_label }}">Password</label>
+          <div class="auth-field__box">
+            <svg class="auth-field__icon" aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="5" y="10" width="14" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+            <input type="password" name="{{ form.password1.html_name }}" id="{{ form.password1.id_for_label }}"
+              autocomplete="new-password" required
+              aria-describedby="password-rules{% if form.password1.errors %} password1-error{% endif %}" {% if form.password1.errors %}aria-invalid="true" {% endif %}>
+            {% include "partials/_password_toggle.html" with target=form.password1.id_for_label %}
+          </div>
+          <p class="auth-field__rules" id="password-rules">At least 8 characters, not only numbers, not a common
+            password, and not too close to your name or email.</p>
+          {% for error in form.password1.errors %}<p class="auth-field__error" {% if forloop.first %}
+            id="password1-error" {% endif %}>{{ error }}</p>{% endfor %}
+        </div>
+
+        <div class="auth-field">
+          <label for="{{ form.password2.id_for_label }}">Confirm password</label>
+          <div class="auth-field__box">
+            <svg class="auth-field__icon" aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="5" y="10" width="14" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+            <input type="password" name="{{ form.password2.html_name }}" id="{{ form.password2.id_for_label }}"
+              autocomplete="new-password" required {% if form.password2.errors %}aria-invalid="true"
+              aria-describedby="password2-error" {% endif %}>
+            {% include "partials/_password_toggle.html" with target=form.password2.id_for_label %}
+          </div>
+          {% if form.password2.errors %}<p class="auth-field__error" id="password2-error">{{ form.password2.errors.0 }}
+          </p>{% endif %}
+        </div>
 
         <button type="submit" class="btn auth__submit">Send me a code</button>
       </form>
@@ -47,5 +122,5 @@
 {% endblock body %}
 
 {% block scripts %}
-  <script src="{% static 'js/password-toggle.js' %}" defer></script>
+<script src="{% static 'js/password-toggle.js' %}" defer></script>
 {% endblock %}

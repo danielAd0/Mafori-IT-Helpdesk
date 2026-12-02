@@ -1,7 +1,7 @@
 {% comment %}
 Agent dashboard (owner: Sifiso). Included by tickets/dashboard.html for IT staff.
 
-Context from Jack's dashboard view (names to agree with Jack):
+Context from Jack's dashboard view (tickets.views.dashboard):
 unassigned_count active tickets nobody has picked up
 my_open_count active tickets assigned to this agent (not resolved or closed)
 my_assigned_count ... of those, still "Assigned" (not started)
@@ -16,8 +16,8 @@ Start work / Resume POST status=IN_PROGRESS to tickets:ticket_status
 Claim POST agent=<this user> to tickets:ticket_assign. Admins only: agents can't
     assign tickets to themselves (#25), so they get an Open link instead.
     Resolve a link to the ticket page, because resolving needs a note
-    The hidden "next" field asks to come back here afterwards; until Jack's views
-    read it, they go to the ticket page as they do now.
+    The hidden "next" field brings the person back here afterwards (Jack's _back_to()
+    in tickets/views.py only follows it if it is a page on this site).
 
     Colour is kept for meaning only: numbers and cards are neutral, orange marks the
     one thing to act on, and red only appears next to critical work.
@@ -139,10 +139,12 @@ Claim POST agent=<this user> to tickets:ticket_assign. Admins only: agents can't
                             {% csrf_token %}
                             <input type="hidden" name="agent" value="{{ user.pk }}">
                             <input type="hidden" name="next" value="{{ request.path }}">
-                            <button type="submit" class="btn btn--secondary btn--sm">Claim<span class="visually-hidden"> {{ ticket.reference }}</span></button>
+                            <button type="submit" class="btn btn--secondary btn--sm">Claim<span class="visually-hidden">
+                                    {{ ticket.reference }}</span></button>
                         </form>
                         {% else %}
-                        <a class="btn btn--secondary btn--sm" href="{% url 'tickets:ticket_detail' ticket.pk %}">Open<span class="visually-hidden"> {{ ticket.reference }}</span></a>
+                        <a class="btn btn--secondary btn--sm"
+                            href="{% url 'tickets:ticket_detail' ticket.pk %}">Open<span class="visually-hidden"> {{ ticket.reference }}</span></a>
                         {% endif %}
                     </div>
                 </li>

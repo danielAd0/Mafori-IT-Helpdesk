@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% comment %}
-  Enter-your-code page (view: accounts.views.signup_verify_view, Jack).
-  Context: form = accounts.forms.VerifyCodeForm (field "code"), email = the address the code was sent to.
+Enter-your-code page (owner: Sifiso). View: accounts.views.signup_verify_view (Jack).
+
+Context from Jack's view:
+form accounts.forms.VerifyCodeForm, field "code"
+email the address the code was sent to
+
+- The wording never says whether the address already has an account ("If ... can be
+used"), so this page can't be used to find out who works at Mafori.
+- The form accepts "123 456" with a space, so there is no maxlength="6" on the input.
 {% endcomment %}
 
 {% block title %}Check your email{% endblock %}
@@ -14,8 +21,8 @@
   <main id="main" class="auth__panel" tabindex="-1">
     <div class="auth__form-wrap">
       <h1 class="auth__title">Check your email</h1>
-      <p class="auth__intro">If {{ email }} can be used to sign up, we've sent it a 6-digit code. It works for 10 minutes.</p>
-      <p class="auth__intro">Didn't get it within a few minutes? Check your spam folder, or wait 10 minutes and try again.</p>
+      <p class="auth__intro">If <strong class="auth__email">{{ email }}</strong> can be used to sign up, we've sent it a
+        6-digit code. The code works for 10 minutes.</p>
 
       {% include "partials/_messages.html" %}
 
@@ -23,17 +30,21 @@
         {% csrf_token %}
 
         <div class="auth-field">
-          <label for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>
+          <label for="{{ form.code.id_for_label }}">6-digit code</label>
           <div class="auth-field__box">
-            {{ form.code }}
+            <input type="text" class="auth-code" name="{{ form.code.html_name }}" id="{{ form.code.id_for_label }}"
+              value="{{ form.code.value|default:'' }}" maxlength="12" autocomplete="one-time-code" inputmode="numeric"
+              spellcheck="false" placeholder="000000" required autofocus {% if form.code.errors %}aria-invalid="true"
+              aria-describedby="code-error" {% endif %}>
           </div>
-          {% for error in form.code.errors %}<p class="auth-field__error">{{ error }}</p>{% endfor %}
+          {% if form.code.errors %}<p class="auth-field__error" id="code-error">{{ form.code.errors.0 }}</p>{% endif %}
         </div>
 
         <button type="submit" class="btn auth__submit">Confirm and sign in</button>
       </form>
 
-      <p class="auth__help">No code, or it expired? <a href="{% url 'accounts:signup' %}">Start again</a></p>
+      <p class="auth__help">Didn't get it within a few minutes? Check your spam folder, or wait 10 minutes and <a
+          href="{% url 'accounts:signup' %}">start again</a> to get a new code.</p>
     </div>
   </main>
 </div>

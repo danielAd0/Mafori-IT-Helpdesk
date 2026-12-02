@@ -1,0 +1,20 @@
+{% comment %}
+  "Your ticket was resolved" (owner: Sifiso for the wording). Sent to whoever logged the ticket.
+  Context from tickets/emailing.py build_body(): ticket, recipient, link.
+  Plain text: autoescape is off because this is not HTML.
+{% endcomment %}{% autoescape off %}Hi {{ recipient.first_name|default:"there" }},
+
+IT has resolved your ticket.
+
+Ticket:   {{ ticket.reference }}
+Subject:  {{ ticket.subject }}
+{% if ticket.resolution_note %}
+How it was resolved:
+{{ ticket.resolution_note }}
+{% endif %}
+If the problem is still there, open the ticket and choose "Reopen this ticket".
+{% if link %}
+Open it here: {{ link }}
+{% endif %}
+Mafori IT Helpdesk
+{% endautoescape %}
