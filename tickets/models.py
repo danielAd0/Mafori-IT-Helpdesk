@@ -193,6 +193,8 @@ class EmailNotification(models.Model):
     class Kind(models.TextChoices):
         NEW_TICKET = "NEW_TICKET", "New ticket"
         ASSIGNED = "ASSIGNED", "Assigned to you"
+        RESOLVED = "RESOLVED", "Your ticket was resolved"
+        COMMENT = "COMMENT", "New reply"
 
     class Status(models.TextChoices):
         PENDING = "PENDING", "Waiting to send"
@@ -201,6 +203,14 @@ class EmailNotification(models.Model):
 
     kind = models.CharField(max_length=12, choices=Kind.choices)
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="email_notifications")
+    comment = models.ForeignKey(
+        TicketComment,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="email_notifications",
+        help_text="Only for 'New reply' emails: the comment the email is about.",
+    )
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -224,7 +234,9 @@ class EmailNotification(models.Model):
         ordering = ["-created_at", "-id"]
         indexes = [models.Index(fields=["status", "created_at"], name="email_outbox_idx")]
         constraints = [
-            models.CheckConstraint(condition=models.Q(kind__in=["NEW_TICKET", "ASSIGNED"]), name="email_kind_valid"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["NEW_TICKET", "ASSIGNED", "RESOLVED", "COMMENT"]), name="email_kind_valid"
+            ),
             models.CheckConstraint(
                 condition=models.Q(status__in=["PENDING", "SENT", "FAILED"]), name="email_status_valid"
             ),

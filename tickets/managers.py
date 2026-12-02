@@ -128,7 +128,7 @@ class EmailNotificationQuerySet(models.QuerySet):
             self.filter(
                 models.Q(status=status.PENDING) | models.Q(status=status.FAILED, attempts__lt=max_attempts),
             )
-            .select_related("ticket", "recipient")
+            .select_related("ticket", "recipient", "comment", "comment__author")
             .order_by("created_at", "id")
         )
 
@@ -162,4 +162,54 @@ class EmailNotificationQuerySet(models.QuerySet):
             recipient=agent,
             to_email=agent.email,
             subject=f"Assigned to you: {ticket.reference} {ticket.subject}"[:200],
+        )
+
+    def queue_resolved(self, ticket, by=None):
+        """One email to whoever logged the ticket, unless they resolved it themselves or opted out."""
+        requester = ticket.requester
+        if not requester.wants_own_ticket_emails() or (by is not None and by.pk == requester.pk):
+            return None
+        return self.create(
+            kind=self.model.Kind.RESOLVED,
+            ticket=ticket,
+            recipient=requester,
+            to_email=requester.email,
+            subject=f"Resolved: {ticket.reference} {ticket.subject}"[:200],
+        )
+
+    def queue_comment(self, comment):
+        """
+        Email the other side about a new public comment:
+            - the person who logged the ticket, if someone else wrote it
+            - the assigned agent, if someone else wrote it
+        Internal notes never send anything, and nobody is emailed about their own comment.
+        Returns the list of rows queued (may be empty).
+        """
+        if comment.is_internal:
+            return []
+        ticket = comment.ticket
+        recipients = []
+        requester = ticket.requester
+        if requester.pk != comment.author_id and requester.wants_own_ticket_emails():
+            recipients.append(requester)
+        agent = ticket.assigned_to
+        if (
+            agent is not None
+            and agent.pk != comment.author_id
+            and agent.pk != requester.pk
+            and agent.wants_assigned_email()
+        ):
+            recipients.append(agent)
+        return self.bulk_create(
+            [
+                self.model(
+                    kind=self.model.Kind.COMMENT,
+                    ticket=ticket,
+                    comment=comment,
+                    recipient=person,
+                    to_email=person.email,
+                    subject=f"New reply on {ticket.reference}: {ticket.subject}"[:200],
+                )
+                for person in recipients
+            ]
         )
