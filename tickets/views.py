@@ -2,6 +2,7 @@
 
 Employee side (Milestone 4): my tickets, log a ticket, ticket detail.
 IT side (Milestone 5): the IT queue, and the buttons on the ticket page.
+Dashboard (Milestone 6): the home page, different for employees and IT staff.
 
 Every ticket and comment lookup goes through Dan's visible_to() helpers, so a
 person can never reach someone else's data by changing the URL. Every change to
@@ -10,6 +11,8 @@ a ticket goes through tickets/services.py, which enforces who may do what.
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .emailing import notify_new_ticket
@@ -26,6 +29,44 @@ from .services import (
     next_statuses,
     reopen_ticket,
 )
+
+DASHBOARD_MY_TICKETS = 10
+DASHBOARD_UNASSIGNED_TICKETS = 5
+
+
+@require_GET
+def dashboard(request):
+    """The home page. Employees get a simple page; IT staff get counts and two short lists.
+
+    Variable names are the ones Sifiso's _dashboard_agent.html expects. The counts cover
+    work still to do (not resolved or closed).
+    """
+    context = {}
+    if request.user.is_it_staff:
+        Status, Priority = Ticket.Status, Ticket.Priority
+        visible = Ticket.objects.visible_to(request.user)
+        finished = [Status.RESOLVED, Status.CLOSED]
+        to_do = visible.exclude(status__in=finished)
+        mine = to_do.filter(assigned_to=request.user)
+        midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+
+        context = {
+            "unassigned_count": to_do.filter(assigned_to__isnull=True).count(),
+            "my_open_count": mine.count(),
+            "my_assigned_count": mine.filter(status=Status.ASSIGNED).count(),
+            "my_in_progress_count": mine.filter(status=Status.IN_PROGRESS).count(),
+            "urgent_count": to_do.filter(priority__in=[Priority.HIGH, Priority.CRITICAL]).count(),
+            "resolved_today_count": visible.filter(resolved_at__gte=midnight).count(),
+            "my_tickets": list(
+                visible.queue(agent=request.user).exclude(status__in=finished).with_people()[:DASHBOARD_MY_TICKETS]
+            ),
+            "unassigned_tickets": list(
+                visible.queue(unassigned_only=True)
+                .exclude(status__in=finished)
+                .with_people()[:DASHBOARD_UNASSIGNED_TICKETS]
+            ),
+        }
+    return render(request, "tickets/dashboard.html", context)
 
 
 def my_tickets(request):
@@ -128,10 +169,12 @@ def queue(request):
 
 
 # ---------------------------------------------------------------------------
-# The buttons on the ticket page. Each one only accepts POST, finds the ticket
-# through visible_to(), then hands the change to tickets/services.py, which
-# decides who may do it (PermissionDenied gives a 403) and whether the workflow
-# allows it (WorkflowError becomes a message on the page).
+# The buttons on the ticket page and the dashboard. Each one only accepts POST,
+# finds the ticket through visible_to(), then hands the change to
+# tickets/services.py, which decides who may do it (PermissionDenied gives a
+# 403) and whether the workflow allows it (WorkflowError becomes a message on
+# the page). A hidden "next" field sends the person back to the page they
+# pressed the button on, but only if it is a page on this site.
 # ---------------------------------------------------------------------------
 
 
@@ -140,7 +183,14 @@ def _get_ticket(request, pk):
     return get_object_or_404(Ticket.objects.visible_to(request.user), pk=pk)
 
 
-def _back_to(ticket):
+def _back_to(request, ticket):
+    target = request.POST.get("next", "")
+    if target and url_has_allowed_host_and_scheme(
+        target,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(target)
     return redirect("tickets:ticket_detail", pk=ticket.pk)
 
 
@@ -151,7 +201,7 @@ def _run(request, ticket, action, *args, done):
         messages.error(request, str(error))
     else:
         messages.success(request, done)
-    return _back_to(ticket)
+    return _back_to(request, ticket)
 
 
 @it_staff_required
@@ -161,7 +211,7 @@ def ticket_assign(request, pk):
     form = AssignForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Choose an agent to assign the ticket to.")
-        return _back_to(ticket)
+        return _back_to(request, ticket)
     agent = form.cleaned_data["agent"]
     return _run(request, ticket, assign_ticket, agent, done=f"Assigned to {agent.get_full_name() or agent.email}.")
 
@@ -173,7 +223,7 @@ def ticket_status(request, pk):
     form = StatusForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Choose a status.")
-        return _back_to(ticket)
+        return _back_to(request, ticket)
     new_status = form.cleaned_data["status"]
     note = form.cleaned_data["resolution_note"]
     done = f"Status changed to {Ticket.Status(new_status).label.lower()}."
@@ -187,7 +237,7 @@ def ticket_priority(request, pk):
     form = PriorityForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Choose a priority.")
-        return _back_to(ticket)
+        return _back_to(request, ticket)
     priority = form.cleaned_data["priority"]
     done = f"Priority changed to {Ticket.Priority(priority).label.lower()}."
     return _run(request, ticket, change_priority, priority, done=done)
@@ -200,7 +250,7 @@ def ticket_category(request, pk):
     form = CategoryForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Choose a category.")
-        return _back_to(ticket)
+        return _back_to(request, ticket)
     category = form.cleaned_data["category"]
     return _run(request, ticket, change_category, category, done=f"Category changed to {category.name}.")
 
@@ -212,7 +262,7 @@ def ticket_comment(request, pk):
     form = CommentForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Write a comment first.")
-        return _back_to(ticket)
+        return _back_to(request, ticket)
     data = form.cleaned_data
     done = "Internal note added." if data["is_internal"] else "Comment added."
     return _run(request, ticket, add_comment, data["body"], data["is_internal"], done=done)
