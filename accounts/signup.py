@@ -9,7 +9,9 @@ How it works
 
 Rules
   - The page gives the same answer whether or not the address already has an account, so it
-    can't be used to find out who works here. Problems are logged, never shown.
+    can't be used to find out who works here. That includes the time it takes: a new address
+    pays for hashing the password, so an existing one does the same work and throws it away,
+    and the email is sent in the background so the Brevo call never shows in the response time.
   - An address that already belongs to ANY account (active, admin-made or switched off) never
     gets a code and is never touched, so an account an admin switched off can't be
     switched back on through sign-up.
@@ -20,8 +22,10 @@ Rules
 """
 
 import logging
+import threading
 
 from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.db import IntegrityError, transaction
 from django.template.loader import render_to_string
 
@@ -30,8 +34,13 @@ from .models import PendingSignup, TooManySignups, User
 logger = logging.getLogger(__name__)
 
 
+def _in_background(function, *args):
+    """Run `function` on its own thread so the person doesn't wait for it (tests run it straight away)."""
+    threading.Thread(target=function, args=args, daemon=True).start()
+
+
 def _deliver(email, first_name, code):
-    """Email the code straight away. Problems are logged, never raised."""
+    """Email the code. Runs in the background and touches no database. Problems are logged, never raised."""
     from tickets import emailing  # imported here so the email service settings are read at call time
 
     if not emailing.is_configured():
@@ -44,7 +53,7 @@ def _deliver(email, first_name, code):
     body = render_to_string("emails/signup_code.txt", {"first_name": first_name, "code": code, "minutes": minutes})
     try:
         emailing.send_email(email, "Your Mafori IT Helpdesk sign-up code", body)
-    except emailing.EmailError as error:
+    except Exception as error:  # a background thread must never die with an unlogged error
         logger.warning("Sign-up code for %s not sent: %s", email, error)
 
 
@@ -52,12 +61,15 @@ def start_signup(*, email, first_name, last_name, password, ip_address=None):
     """Save the sign-up and email its code. Always returns None, whatever happened."""
     email = PendingSignup.normalize_email(email)
     if User.objects.filter(email__iexact=email).exists():
+        make_password(password)  # same slow work a new address does, so the response time looks the same
         return  # a real account: no code, no change, no hint
     try:
         row, code = PendingSignup.objects.issue(email, first_name, last_name, password, ip_address=ip_address)
     except TooManySignups:
+        # No address in the log. The page still looks the same to the person.
+        logger.info("Sign-up code not issued: hourly limit reached (ip %s).", ip_address or "unknown")
         return
-    _deliver(row.email, row.first_name, code)
+    _in_background(_deliver, row.email, row.first_name, code)
 
 
 def verify_signup(*, email, code):

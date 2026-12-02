@@ -32,20 +32,22 @@ from .services import (
 
 DASHBOARD_MY_TICKETS = 10
 DASHBOARD_UNASSIGNED_TICKETS = 5
+DASHBOARD_RECENT_TICKETS = 5
 
 
 @require_GET
 def dashboard(request):
-    """The home page. Employees get a simple page; IT staff get counts and two short lists.
+    """The home page, different for IT staff and employees.
 
-    Variable names are the ones Sifiso's _dashboard_agent.html expects. The counts cover
-    work still to do (not resolved or closed).
+    IT staff get counts and two short lists, with the names Sifiso's _dashboard_agent.html expects
+    (counts cover work still to do: not resolved or closed). Employees get my_counts and
+    recent_tickets, about their own tickets only (visible_to already limits them to those).
     """
-    context = {}
+    Status, Priority = Ticket.Status, Ticket.Priority
+    visible = Ticket.objects.visible_to(request.user)
+    finished = [Status.RESOLVED, Status.CLOSED]
+
     if request.user.is_it_staff:
-        Status, Priority = Ticket.Status, Ticket.Priority
-        visible = Ticket.objects.visible_to(request.user)
-        finished = [Status.RESOLVED, Status.CLOSED]
         to_do = visible.exclude(status__in=finished)
         mine = to_do.filter(assigned_to=request.user)
         midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -65,6 +67,16 @@ def dashboard(request):
                 .exclude(status__in=finished)
                 .with_people()[:DASHBOARD_UNASSIGNED_TICKETS]
             ),
+        }
+    else:
+        context = {
+            "my_counts": {
+                "open": visible.exclude(status__in=finished).count(),
+                "waiting": visible.filter(status=Status.OPEN).count(),
+                "resolved": visible.filter(status=Status.RESOLVED).count(),
+                "total": visible.count(),
+            },
+            "recent_tickets": list(visible.with_people().order_by("-updated_at", "-id")[:DASHBOARD_RECENT_TICKETS]),
         }
     return render(request, "tickets/dashboard.html", context)
 

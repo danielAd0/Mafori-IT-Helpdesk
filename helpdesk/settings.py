@@ -91,7 +91,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                # Jack: gives IT staff the "new tickets" count for the sidebar badge
+                # Jack: the unassigned-ticket count for the sidebar badge (IT staff only)
                 "tickets.context.it_queue_badge",
             ],
         },
@@ -139,7 +139,7 @@ AUTH_USER_MODEL = "accounts.User"
 AUTHENTICATION_BACKENDS = ["accounts.backends.LockoutBackend"]
 
 LOGIN_URL = "accounts:login"
-LOGIN_REDIRECT_URL = "home"  # a temporary page until the dashboard exists
+LOGIN_REDIRECT_URL = "tickets:dashboard"  # the dashboard is the home page
 LOGOUT_REDIRECT_URL = "accounts:login"
 
 AUTH_PASSWORD_VALIDATORS = [

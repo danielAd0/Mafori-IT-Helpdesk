@@ -119,6 +119,7 @@ def signup_view(request):
 
 @login_not_required
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("code")
 def signup_verify_view(request):
     if not settings.SIGNUP_ENABLED:
         raise Http404
