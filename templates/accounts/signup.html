@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+  Sign-up page (view: accounts.views.signup_view, Jack). Only exists while SIGNUP_ENABLED is on.
+  Context: form = accounts.forms.SignupForm
+  (first_name, last_name, email, password1, password2).
+  Style: Sifiso to polish; it reuses the sign-in page classes.
+{% endcomment %}
+
+{% block title %}Create an account{% endblock %}
+{% block body_class %} class="auth-page"{% endblock %}
+
+{% block body %}
+<div class="auth">
+  {% include "partials/_auth_brand.html" %}
+
+  <main id="main" class="auth__panel" tabindex="-1">
+    <div class="auth__form-wrap">
+      <h1 class="auth__title">Create an account</h1>
+      <p class="auth__intro">Use your Mafori Group work email. We'll send you a 6-digit code to confirm it.</p>
+
+      {% include "partials/_messages.html" %}
+
+      <form method="post" class="auth__form" novalidate>
+        {% csrf_token %}
+
+        {% for field in form %}
+        <div class="auth-field">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          <div class="auth-field__box">
+            {{ field }}
+            {% if field.field.widget.input_type == "password" %}
+              {% include "partials/_password_toggle.html" with target=field.id_for_label %}
+            {% endif %}
+          </div>
+          {% for error in field.errors %}<p class="auth-field__error">{{ error }}</p>{% endfor %}
+        </div>
+        {% endfor %}
+
+        <button type="submit" class="btn auth__submit">Send me a code</button>
+      </form>
+
+      <p class="auth__help">Already have an account? <a href="{% url 'accounts:login' %}">Sign in</a></p>
+    </div>
+  </main>
+</div>
+{% endblock body %}
+
+{% block scripts %}
+  <script src="{% static 'js/password-toggle.js' %}" defer></script>
+{% endblock %}

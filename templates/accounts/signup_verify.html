@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% comment %}
+  Enter-your-code page (view: accounts.views.signup_verify_view, Jack).
+  Context: form = accounts.forms.VerifyCodeForm (field "code"), email = the address the code was sent to.
+{% endcomment %}
+
+{% block title %}Check your email{% endblock %}
+{% block body_class %} class="auth-page"{% endblock %}
+
+{% block body %}
+<div class="auth">
+  {% include "partials/_auth_brand.html" %}
+
+  <main id="main" class="auth__panel" tabindex="-1">
+    <div class="auth__form-wrap">
+      <h1 class="auth__title">Check your email</h1>
+      <p class="auth__intro">If {{ email }} can be used to sign up, we've sent it a 6-digit code. It works for 10 minutes.</p>
+
+      {% include "partials/_messages.html" %}
+
+      <form method="post" class="auth__form" novalidate>
+        {% csrf_token %}
+
+        <div class="auth-field">
+          <label for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>
+          <div class="auth-field__box">
+            {{ form.code }}
+          </div>
+          {% for error in form.code.errors %}<p class="auth-field__error">{{ error }}</p>{% endfor %}
+        </div>
+
+        <button type="submit" class="btn auth__submit">Confirm and sign in</button>
+      </form>
+
+      <p class="auth__help">No code, or it expired? <a href="{% url 'accounts:signup' %}">Start again</a></p>
+    </div>
+  </main>
+</div>
+{% endblock body %}

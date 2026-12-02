@@ -1,10 +1,10 @@
-{% autoescape off %}Hi {{ user.first_name|default:"there" }},
+{%autoescape off%}Hi {{first_name|default:"there"}},
 
 Your Mafori IT Helpdesk sign-up code is:
 
-{{ code }}
+{{code}}
 
-It works for {{ minutes }} minutes. If you didn't try to sign up, you can ignore this email.
+It works for {{minutes}} minutes. If you didn't try to sign up , you can ignore this email.
 
 Mafori IT Helpdesk
-{% endautoescape %}
+{%endautoescape%}
