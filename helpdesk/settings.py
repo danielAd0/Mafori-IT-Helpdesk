@@ -172,9 +172,7 @@ SIGNUP_ENABLED = env_bool("SIGNUP_ENABLED", False)
 
 # Only these email domains can sign up: a comma-separated list, e.g. "maforigroup.co.za,other.co.za"
 SIGNUP_ALLOWED_DOMAINS = [
-    domain.strip().lower()
-    for domain in env("SIGNUP_ALLOWED_DOMAINS", "maforigroup.co.za").split(",")
-    if domain.strip()
+    domain.strip().lower() for domain in env("SIGNUP_ALLOWED_DOMAINS", "maforigroup.co.za").split(",") if domain.strip()
 ]
 
 # ---------------------------------------------------------------------------
