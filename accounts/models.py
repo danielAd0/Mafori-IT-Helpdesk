@@ -10,8 +10,9 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import AbstractUser, BaseUserManager
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
@@ -194,124 +195,156 @@ class LoginEvent(models.Model):
         raise ValueError("Login events can't be deleted.")
 
 
-class TooManyCodes(Exception):
+class TooManySignups(Exception):
     """Raised when someone asks for more sign-up codes than the limits allow."""
 
 
-class EmailVerificationCodeQuerySet(models.QuerySet):
+class PendingSignupQuerySet(models.QuerySet):
     """
-    Helpers for sign-up codes (owner: Dan). Jack's sign-up service calls these:
+    Sign-ups waiting for their emailed code (owner: Dan). Jack's sign-up views call:
 
-        code_obj, code = EmailVerificationCode.objects.issue(user, ip_address=ip)  # email `code`
-        if EmailVerificationCode.objects.check_code(user, typed_code): ...          # activate the user
+        row, code = PendingSignup.objects.issue(email, first, last, raw_password, ip_address=ip)  # email `code`
+        row = PendingSignup.objects.check_code(email, typed_code)  # None, or the row: create the User from it
+
+    No real User exists until the code checks out, so an account an admin switched off
+    can never be switched back on through sign-up.
     """
 
-    def active(self):
-        """Codes that can still be used: not used, not expired, tries left."""
+    def open(self):
+        """Rows whose code can still be used: not used, not expired, tries left."""
         return self.filter(
             used_at__isnull=True,
             expires_at__gt=timezone.now(),
             attempts__lt=self.model.MAX_ATTEMPTS,
         )
 
-    def sent_recently(self, user=None, ip_address=None):
-        """Codes created in the last hour for this user and/or from this IP address."""
-        qs = self.filter(created_at__gte=timezone.now() - timedelta(hours=1))
-        if user is not None:
-            qs = qs.filter(user=user)
-        if ip_address is not None:
-            qs = qs.filter(ip_address=ip_address)
-        return qs
+    def recent_for_email(self, email, minutes=60):
+        """How many codes this email asked for in the last `minutes`."""
+        since = timezone.now() - timedelta(minutes=minutes)
+        return self.filter(email=self.model.normalize_email(email), created_at__gte=since).count()
 
-    def can_send(self, user, ip_address=None):
-        """False if this user, or this IP address, has hit the hourly limit."""
-        if self.sent_recently(user=user).count() >= self.model.MAX_SENDS_PER_USER_PER_HOUR:
-            return False
-        if ip_address and self.sent_recently(ip_address=ip_address).count() >= self.model.MAX_SENDS_PER_IP_PER_HOUR:
-            return False
-        return True
+    def recent_for_ip(self, ip_address, minutes=60):
+        """How many codes this IP address asked for in the last `minutes` (0 if no IP)."""
+        if not ip_address:
+            return 0
+        since = timezone.now() - timedelta(minutes=minutes)
+        return self.filter(ip_address=ip_address, created_at__gte=since).count()
+
+    def latest_open(self, email):
+        """The newest row for this email whose code can still be used, or None."""
+        return self.open().filter(email=self.model.normalize_email(email)).order_by("-created_at").first()
+
+    def can_send(self, email, ip_address=None):
+        """False if this email, or this IP address, has hit the hourly limit."""
+        return (
+            self.recent_for_email(email) < self.model.MAX_PER_EMAIL_PER_HOUR
+            and self.recent_for_ip(ip_address) < self.model.MAX_PER_IP_PER_HOUR
+        )
 
     @transaction.atomic
-    def issue(self, user, ip_address=None):
+    def issue(self, email, first_name, last_name, raw_password, ip_address=None):
         """
-        Make a new 6-digit code for this user and return (row, plain_code).
-        The plain code only exists in memory: email it, never store or log it.
-        Any older unused code for the user stops working. Raises TooManyCodes
-        when the hourly limits are reached.
+        Save a sign-up and make its 6-digit code. Returns (row, plain_code).
+        The plain code and password only exist in memory: email the code, never store or
+        log either. Any older open code for this email stops working.
+        Raises TooManySignups when the hourly limits are reached.
         """
-        # Lock the user's row so two quick "resend" clicks can't both slip past the limit
-        type(user).objects.select_for_update().filter(pk=user.pk).first()
-        if not self.can_send(user, ip_address):
-            raise TooManyCodes("Too many codes requested. Please wait a while and try again.")
+        email = self.model.normalize_email(email)
+        # One sign-up at a time per email, so two quick clicks can't both slip past the limit
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [f"signup:{email}"])
+        if not self.can_send(email, ip_address):
+            raise TooManySignups("Too many codes requested. Please wait a while and try again.")
         now = timezone.now()
-        self.filter(user=user, used_at__isnull=True, expires_at__gt=now).update(expires_at=now)
+        self.filter(email=email, used_at__isnull=True, expires_at__gt=now).update(expires_at=now)
         plain = f"{secrets.randbelow(10**6):06d}"
         row = self.create(
-            user=user,
-            code_hash=self.model.hash_code(user, plain),
+            email=email,
+            first_name=(first_name or "").strip()[:150],
+            last_name=(last_name or "").strip()[:150],
+            password_hash=make_password(raw_password),
+            code_hash=self.model.hash_code(email, plain),
             expires_at=now + self.model.LIFETIME,
             ip_address=ip_address or None,
         )
         return row, plain
 
     @transaction.atomic
-    def check_code(self, user, typed):
+    def check_code(self, email, typed):
         """
-        True if `typed` matches the user's current code. Every wrong try counts;
-        after MAX_ATTEMPTS the code is dead and a new one must be requested.
-        A code works once: a correct check marks it used.
+        If `typed` matches the newest open code for this email, mark it used and return
+        the row (create the User from it, in the same transaction). Otherwise None.
+        Every wrong try counts; after MAX_ATTEMPTS the code is dead.
         """
-        row = self.active().select_for_update().filter(user=user).order_by("-created_at").first()
+        email = self.model.normalize_email(email)
+        row = self.open().select_for_update().filter(email=email).order_by("-created_at").first()
         if row is None:
-            return False
+            return None
         row.attempts += 1
         typed = "".join((typed or "").split())  # "123 456" and " 123456 " both count
-        if constant_time_compare(row.code_hash, self.model.hash_code(user, typed)):
+        if constant_time_compare(row.code_hash, self.model.hash_code(email, typed)):
             row.used_at = timezone.now()
             row.save(update_fields=["attempts", "used_at"])
-            return True
+            return row
         row.save(update_fields=["attempts"])
-        return False
+        return None
+
+    def purge_old(self):
+        """Delete sign-ups older than KEEP_FOR (they hold a password hash and personal details). Returns the count."""
+        deleted, _ = self.filter(created_at__lt=timezone.now() - self.model.KEEP_FOR).delete()
+        return deleted
 
 
-class EmailVerificationCode(models.Model):
+class PendingSignup(models.Model):
     """
-    A 6-digit code emailed at sign-up to prove the person owns the address (owner: Dan).
+    Someone who filled in the sign-up form and hasn't entered their emailed code yet (owner: Dan).
 
-    Only a keyed hash of the code is stored (HMAC with the site's secret key), so the
-    table is useless to anyone who gets a copy of the database. Codes expire after
-    10 minutes, allow 5 tries and work once.
+    Stores a hash of their password (Django's make_password) and a keyed hash of the code
+    (HMAC with the site's secret key), never the plain values. Codes expire after 10 minutes,
+    allow 5 tries and work once. Rows are deleted after a day (purge_old).
     """
 
     LIFETIME = timedelta(minutes=10)
     MAX_ATTEMPTS = 5
-    MAX_SENDS_PER_USER_PER_HOUR = 3
-    MAX_SENDS_PER_IP_PER_HOUR = 10
+    MAX_PER_EMAIL_PER_HOUR = 3
+    MAX_PER_IP_PER_HOUR = 10
+    KEEP_FOR = timedelta(days=1)
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="verification_codes")
+    email = models.CharField(max_length=254, help_text="Stored lowercase. Not unique: a person can ask for a new code.")
+    first_name = models.CharField(max_length=150, blank=True)
+    last_name = models.CharField(max_length=150, blank=True)
+    password_hash = models.CharField(max_length=128)
     code_hash = models.CharField(max_length=64)
+    ip_address = models.GenericIPAddressField(null=True, blank=True, verbose_name="requested from IP")
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
     used_at = models.DateTimeField(null=True, blank=True)
-    ip_address = models.GenericIPAddressField(null=True, blank=True, verbose_name="requested from IP")
 
-    objects = EmailVerificationCodeQuerySet.as_manager()
+    objects = PendingSignupQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["user", "-created_at"], name="code_user_idx"),
-            models.Index(fields=["ip_address", "-created_at"], name="code_ip_idx"),
+            models.Index(fields=["email", "-created_at"], name="signup_email_idx"),
+            models.Index(fields=["ip_address", "-created_at"], name="signup_ip_idx"),
         ]
 
     def __str__(self):
-        return f"Code for {self.user} ({self.status})"
+        return f"Sign-up for {self.email} ({self.status})"
+
+    def save(self, *args, **kwargs):
+        self.email = self.normalize_email(self.email)
+        super().save(*args, **kwargs)
 
     @staticmethod
-    def hash_code(user, plain):
-        # Tied to the user, so the same 6 digits give a different hash for everyone
-        return salted_hmac("accounts.EmailVerificationCode", f"{user.pk}:{plain}", algorithm="sha256").hexdigest()
+    def normalize_email(email):
+        return (email or "").strip().lower()[:254]
+
+    @staticmethod
+    def hash_code(email, plain):
+        # Tied to the email, so the same 6 digits give a different hash for everyone
+        return salted_hmac("accounts.PendingSignup", f"{email}:{plain}", algorithm="sha256").hexdigest()
 
     @property
     def status(self):

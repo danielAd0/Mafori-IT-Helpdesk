@@ -10,6 +10,9 @@ python manage.py collectstatic --no-input
 # Apply any new database migrations
 python manage.py migrate --no-input
 
+# Delete sign-ups older than a day (they hold a password hash; POPIA)
+python manage.py purge_pending_signups
+
 # Departments and categories: only fills a list that's still empty,
 # so edits made in the admin panel survive every deploy
 python manage.py seed_reference_data
