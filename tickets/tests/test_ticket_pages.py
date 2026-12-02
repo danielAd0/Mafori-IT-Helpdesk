@@ -167,15 +167,13 @@ class TicketDetailPageTests(TicketPagesTestCase):
 
 
 class OverviewAndBreadcrumbTests(TicketPagesTestCase):
-    def test_overview_greets_the_user(self):
-        response = self.client.get(reverse("home"))
-        self.assertContains(response, "Welcome Lerato")
-        self.assertContains(response, "<h1>Overview</h1>")
-        self.assertNotContains(response, "Admin panel")  # Lerato is an employee
+    def test_the_home_address_leads_to_the_dashboard(self):
+        self.assertRedirects(self.client.get(reverse("home")), reverse("tickets:dashboard"))
 
-    def test_dashboard_link_is_marked_current_on_the_overview(self):
-        response = self.client.get(reverse("home"))
-        self.assertContains(response, 'aria-current="page">', count=2)  # sidebar link + breadcrumb
+    def test_the_dashboard_shows_where_you_are_and_no_admin_link_for_employees(self):
+        response = self.client.get(reverse("tickets:dashboard"))
+        self.assertContains(response, '<li aria-current="page">Dashboard</li>')
+        self.assertNotContains(response, "Admin panel")  # Lerato is an employee
 
     def test_ticket_pages_show_where_you_are(self):
         response = self.detail()

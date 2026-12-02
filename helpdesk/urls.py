@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 from django.urls import include, path
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView
 
 admin.site.site_header = "Mafori IT Helpdesk admin"
 admin.site.site_title = "Mafori IT Helpdesk"
@@ -12,6 +12,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("accounts/", include("accounts.urls")),
     path("tickets/", include("tickets.urls")),
-    # TEMPORARY landing page after login, until the dashboard (Milestone 6)
-    path("", TemplateView.as_view(template_name="home.html"), name="home"),
+    # The home page is the dashboard. "/" is kept (and named "home") so old links and
+    # bookmarks still work; Sifiso can delete the home_url fallbacks and home.html.
+    path("", RedirectView.as_view(pattern_name="tickets:dashboard", permanent=False), name="home"),
 ]
