@@ -102,9 +102,14 @@ class User(AbstractUser):
         help_text="IT staff: get an email whenever anyone logs a ticket.",
     )
     notify_assigned = models.BooleanField(
-        "email me when a ticket is assigned to me",
+        "email me about tickets assigned to me",
         default=True,
-        help_text="IT staff: get an email when a ticket is assigned to you.",
+        help_text="IT staff: get an email when a ticket is assigned to you, or someone replies on one.",
+    )
+    notify_own_tickets = models.BooleanField(
+        "email me about tickets I logged",
+        default=True,
+        help_text="Everyone: get an email when a ticket you logged is resolved, or IT replies on it.",
     )
 
     USERNAME_FIELD = "email"
@@ -139,8 +144,12 @@ class User(AbstractUser):
         return self.is_active and self.role in (self.Role.AGENT, self.Role.ADMIN)
 
     def wants_assigned_email(self):
-        """True if this person should get an email when a ticket is assigned to them."""
+        """True if this person should get emails about tickets assigned to them (IT staff only)."""
         return self.is_it_staff and self.notify_assigned and bool(self.email)
+
+    def wants_own_ticket_emails(self):
+        """True if this person should get emails about tickets they logged (anyone active)."""
+        return self.is_active and self.notify_own_tickets and bool(self.email)
 
     def __str__(self):
         return self.get_full_name() or self.email
