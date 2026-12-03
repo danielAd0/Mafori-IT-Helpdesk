@@ -1,20 +1,34 @@
 {% comment %}
-  "Your ticket was resolved" (owner: Sifiso for the wording). Sent to whoever logged the ticket.
-  Context from tickets/emailing.py build_body(): ticket, recipient, link.
-  Plain text: autoescape is off because this is not HTML.
+  "Your ticket was resolved" (owner: Sifiso for the wording, Jack for sending it).
+  Sent to whoever logged the ticket, unless they resolved it themselves or switched these emails off.
+
+  Context from tickets/emailing.py build_body():
+    recipient  the person who logged the ticket
+    ticket     reference, subject, category.name, resolution_note (what IT did; may be empty)
+    link       full address of the ticket page; empty when SITE_URL isn't set
+
+  - Plain text, so autoescape is off. Don't add HTML.
+  - Reopening is the "Reopen this ticket" button on the ticket page (there is no reopen link),
+    and it only shows while the ticket is Resolved, not Closed.
 {% endcomment %}{% autoescape off %}Hi {{ recipient.first_name|default:"there" }},
 
-IT has resolved your ticket.
+Good news: IT has resolved your ticket.
 
-Ticket:   {{ ticket.reference }}
-Subject:  {{ ticket.subject }}
+Ticket:    {{ ticket.reference }}
+Subject:   {{ ticket.subject }}
+Category:  {{ ticket.category.name }}
 {% if ticket.resolution_note %}
-How it was resolved:
+What IT did:
 {{ ticket.resolution_note }}
 {% endif %}
-If the problem is still there, open the ticket and choose "Reopen this ticket".
+Please check that everything is working. If the problem is still there, open the ticket and press "Reopen this ticket" so IT can take another look.
 {% if link %}
-Open it here: {{ link }}
+Open your ticket: {{ link }}
+{% else %}
+To find it, sign in to the Mafori IT Helpdesk and go to My tickets.
 {% endif %}
+Thanks,
 Mafori IT Helpdesk
+
+This is an automatic email. Please don't reply to it; add a comment on the ticket instead.
 {% endautoescape %}
