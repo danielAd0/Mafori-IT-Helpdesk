@@ -1,16 +1,34 @@
 {% comment %}
-  "New reply" (owner: Sifiso for the wording). Sent to the requester and/or the assigned agent
-  when someone else adds a PUBLIC comment. Internal notes never send this email.
-  Context from tickets/emailing.py build_body(): ticket, recipient, link, plus
-  comment (note.comment), which Jack needs to add to the context for this kind.
-  Plain text: autoescape is off because this is not HTML.
+  "New reply on your ticket" (owner: Sifiso for the wording, Jack for sending it).
+  Sent to the person who logged the ticket and/or the assigned agent, whoever didn't write
+  the comment. Internal notes never send this email.
+
+  Context from tickets/emailing.py build_body():
+    recipient  who this email is for (could be the employee OR the agent, so no "your ticket")
+    ticket     reference, subject, category.name
+    comment    body (the reply) and author (get_full_name)
+    link       full address of the ticket page; empty when SITE_URL isn't set
+
+  - Plain text, so autoescape is off. Don't add HTML.
+  - comment.body is cut at 1000 characters so a very long reply doesn't fill the email;
+    when that happens the email says the full reply is on the ticket page.
 {% endcomment %}{% autoescape off %}Hi {{ recipient.first_name|default:"there" }},
 
 {{ comment.author.get_full_name|default:comment.author.email|default:"Someone" }} replied on {{ ticket.reference }}: {{ ticket.subject }}
 
+----------
 {{ comment.body|truncatechars:1000 }}
-{% if link %}
-Read and reply here: {{ link }}
+----------
+{% if comment.body|length > 1000 %}(This reply was shortened. The full text is on the ticket page.)
 {% endif %}
+To answer, open the ticket and add a comment there.
+{% if link %}
+Open the ticket: {{ link }}
+{% else %}
+To find it, sign in to the Mafori IT Helpdesk and open {{ ticket.reference }}.
+{% endif %}
+Thanks,
 Mafori IT Helpdesk
+
+This is an automatic email. Please don't reply to it; add a comment on the ticket instead.
 {% endautoescape %}

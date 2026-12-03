@@ -280,41 +280,67 @@ class EmployeeDashboardTests(SimpleTestCase):
 class NewEmailTemplateTests(SimpleTestCase):
     """templates/emails/resolved.txt and comment.txt (plain text, so nothing is HTML-escaped)."""
 
+    LINK = "https://example.test/tickets/7/"
+
     def setUp(self):
         self.ticket = SimpleNamespace(
             reference="MAF-000007",
             subject="Printer & scanner jammed",
+            category=SimpleNamespace(name="Printers"),
             resolution_note="Cleared the paper tray.",
         )
         self.recipient = SimpleNamespace(first_name="Lerato")
+        self.author = SimpleNamespace(get_full_name="Sipho Dlamini", email="sipho@maforigroup.co.za")
+
+    def resolved(self, link=LINK):
+        return render_to_string(
+            "emails/resolved.txt", {"ticket": self.ticket, "recipient": self.recipient, "link": link}
+        )
+
+    def reply(self, body, link=LINK):
+        comment = SimpleNamespace(author=self.author, body=body)
+        context = {"ticket": self.ticket, "recipient": self.recipient, "comment": comment, "link": link}
+        return render_to_string("emails/comment.txt", context)
 
     def test_resolved_email(self):
-        text = render_to_string(
-            "emails/resolved.txt",
-            {"ticket": self.ticket, "recipient": self.recipient, "link": "https://example.test/tickets/7/"},
-        )
+        text = self.resolved()
         self.assertTrue(text.startswith("Hi Lerato,"))
         self.assertIn("Printer & scanner jammed", text)  # not turned into &amp;
-        self.assertIn("Cleared the paper tray.", text)
-        self.assertIn("Reopen this ticket", text)
-        self.assertIn("https://example.test/tickets/7/", text)
+        self.assertIn("Category:  Printers", text)
+        self.assertIn("What IT did:\nCleared the paper tray.", text)
+        self.assertIn('press "Reopen this ticket"', text)  # the button's exact label
+        self.assertIn(f"Open your ticket: {self.LINK}", text)
+        self.assertNotIn("sign in to the Mafori IT Helpdesk", text)
 
     def test_resolved_email_without_a_link_or_note(self):
         self.ticket.resolution_note = ""
-        text = render_to_string("emails/resolved.txt", {"ticket": self.ticket, "recipient": self.recipient, "link": ""})
-        self.assertNotIn("Open it here", text)
-        self.assertNotIn("How it was resolved", text)
+        text = self.resolved(link="")
+        self.assertNotIn("What IT did", text)
+        self.assertNotIn("Open your ticket", text)
+        self.assertIn("go to My tickets", text)
+        self.assertNotIn("\n\n\n", text)  # no gaps left by the missing parts
 
-    def test_comment_email(self):
-        author = SimpleNamespace(get_full_name="Sipho Dlamini", email="sipho@maforigroup.co.za")
-        comment = SimpleNamespace(author=author, body="Can you try restarting it?")
-        text = render_to_string(
-            "emails/comment.txt",
-            {"ticket": self.ticket, "recipient": self.recipient, "comment": comment, "link": ""},
-        )
+    def test_reply_email(self):
+        text = self.reply("Can you try restarting it?")
         self.assertTrue(text.startswith("Hi Lerato,"))
-        self.assertIn("Sipho Dlamini replied on MAF-000007", text)
+        self.assertIn("Sipho Dlamini replied on MAF-000007: Printer & scanner jammed", text)
         self.assertIn("Can you try restarting it?", text)
+        self.assertIn(f"Open the ticket: {self.LINK}", text)
+        self.assertNotIn("shortened", text)
+
+    def test_reply_email_without_a_link(self):
+        text = self.reply("Thanks", link="")
+        self.assertIn("sign in to the Mafori IT Helpdesk and open MAF-000007", text)
+        self.assertNotIn("\n\n\n", text)
+
+    def test_long_reply_is_cut_and_says_so(self):
+        text = self.reply("x" * 1500)
+        self.assertNotIn("x" * 1001, text)
+        self.assertIn("This reply was shortened", text)
+
+    def test_reply_falls_back_to_the_email_address(self):
+        self.author.get_full_name = ""
+        self.assertIn("sipho@maforigroup.co.za replied on MAF-000007", self.reply("Hi"))
 
 
 class HomePageCleanupTests(SimpleTestCase):
