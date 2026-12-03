@@ -12,7 +12,6 @@ Examples:
 """
 
 import re
-from unittest import skip
 
 from django.db import models
 from django.db.models import Case, Count, IntegerField, Q, Value, When
@@ -231,10 +230,10 @@ class EmailNotificationQuerySet(models.QuerySet):
         requester = ticket.requester
         if requester.pk != agent.pk and requester.wants_own_ticket_emails():
             recipients.append(requester)
-        skip = {agent.pk, requester.pk}
+        left_out = {agent.pk, requester.pk}
         if by is not None:
-            skip.add(by.pk)
-        recipients.extend(User.objects.new_ticket_recipients().exclude(pk__in=skip))
+            left_out.add(by.pk)
+        recipients.extend(User.objects.new_ticket_recipients().exclude(pk__in=left_out))
         name = agent.get_full_name() or agent.email
         return self.bulk_create(
             [
