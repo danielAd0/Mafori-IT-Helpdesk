@@ -195,6 +195,7 @@ class EmailNotification(models.Model):
         ASSIGNED = "ASSIGNED", "Assigned to you"
         RESOLVED = "RESOLVED", "Your ticket was resolved"
         COMMENT = "COMMENT", "New reply"
+        TAKEN = "TAKEN", "Ticket taken"
 
     class Status(models.TextChoices):
         PENDING = "PENDING", "Waiting to send"
@@ -235,7 +236,8 @@ class EmailNotification(models.Model):
         indexes = [models.Index(fields=["status", "created_at"], name="email_outbox_idx")]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(kind__in=["NEW_TICKET", "ASSIGNED", "RESOLVED", "COMMENT"]), name="email_kind_valid"
+                condition=models.Q(kind__in=["NEW_TICKET", "ASSIGNED", "RESOLVED", "COMMENT", "TAKEN"]),
+                name="email_kind_valid",
             ),
             models.CheckConstraint(
                 condition=models.Q(status__in=["PENDING", "SENT", "FAILED"]), name="email_status_valid"
