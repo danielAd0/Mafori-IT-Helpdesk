@@ -20,7 +20,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 
-from .emailing import notify_assigned
+from .emailing import notify_assigned, notify_comment, notify_resolved
 from .models import Ticket, TicketComment, TicketHistory
 
 Status = Ticket.Status
@@ -108,7 +108,11 @@ def assign_ticket(ticket, actor, agent):
 
 @transaction.atomic
 def change_status(ticket, actor, new_status, resolution_note=""):
-    """Move a ticket one step along the workflow. Resolving needs a resolution note."""
+    """Move a ticket one step along the workflow. Resolving needs a resolution note.
+
+    When a ticket is resolved, the person who logged it is emailed (if they want that)
+    once the change has been saved.
+    """
     _require_it_staff(actor)
     if new_status not in Status.values:
         raise WorkflowError("Unknown status.")
@@ -135,6 +139,8 @@ def change_status(ticket, actor, new_status, resolution_note=""):
     ticket.status = new_status
     ticket.save(update_fields=fields)
     _record(ticket, actor, Field.STATUS, old_status, new_status)
+    if new_status == Status.RESOLVED:
+        notify_resolved(ticket, actor)
     return ticket
 
 
@@ -193,7 +199,10 @@ def change_category(ticket, actor, category):
 
 @transaction.atomic
 def add_comment(ticket, author, body, is_internal=False):
-    """Add a comment. Only IT staff can write internal notes; you can only comment on tickets you can see."""
+    """Add a comment. Only IT staff can write internal notes; you can only comment on tickets you can see.
+
+    A public comment is emailed to the other side once it has been saved. Internal notes never are.
+    """
     if not Ticket.objects.visible_to(author).filter(pk=ticket.pk).exists():
         raise PermissionDenied
     if is_internal and not author.is_it_staff:
@@ -203,4 +212,6 @@ def add_comment(ticket, author, body, is_internal=False):
         raise WorkflowError("Write a comment first.")
     ticket = _lock(ticket)
     _require_not_closed(ticket)
-    return TicketComment.objects.create(ticket=ticket, author=author, body=body, is_internal=is_internal)
+    comment = TicketComment.objects.create(ticket=ticket, author=author, body=body, is_internal=is_internal)
+    notify_comment(comment)
+    return comment

@@ -1,0 +1,16 @@
+{%autoescape off%}Hi {{recipient.first_name|default:"there"}},
+
+Your ticket has been resolved.
+
+Ticket: {{ticket.reference}}
+Subject: {{ticket.subject}}
+
+What IT did:
+{{ticket.resolution_note}}
+
+If it isn't fixed, open the ticket and press Reopen.
+{%if link%}
+Open it here: {{link}}
+{%endif%}
+Mafori IT Helpdesk
+{%endautoescape%}

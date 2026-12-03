@@ -1,0 +1,17 @@
+{%autoescape off%}Hi {{recipient.first_name|default:"there"}},
+
+There is a new reply on a ticket.
+
+
+Ticket: {{ticket.reference}}
+Subject: {{ticket.subject}}
+
+
+{{comment.author.get_full_name|default:"Someone"}} wrote:
+
+{{comment.body|truncatechars:1000}}
+{%if link%}
+Open it here: {{link}}
+{%endif%}
+Mafori IT Helpdesk
+{%endautoescape%}

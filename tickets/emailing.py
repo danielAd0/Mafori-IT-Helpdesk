@@ -5,9 +5,10 @@ Dan's outbox (EmailNotification) records every email. This module sends them
 through Brevo's HTTPS API, because Render's free plan blocks SMTP.
 
 How it works:
-  1. A ticket is logged or assigned. notify_new_ticket() / notify_assigned() add outbox rows.
-     If that fails, the error is logged and the page carries on: an email problem
-     must never stop someone logging a ticket.
+  1. Something happens to a ticket (logged, assigned, resolved, a new public reply).
+     The notify_*() functions add outbox rows. If that fails, the error is logged and the
+     page carries on: an email problem must never stop someone logging a ticket or
+     changing one.
   2. After the database transaction commits, a background thread sends whatever is
      waiting, so a slow email service never slows the page down.
   3. Failed emails stay in the outbox and are retried the next time anything is sent,
@@ -43,6 +44,8 @@ TIMEOUT_SECONDS = 10
 TEMPLATES = {
     EmailNotification.Kind.NEW_TICKET: "emails/new_ticket.txt",
     EmailNotification.Kind.ASSIGNED: "emails/assigned.txt",
+    EmailNotification.Kind.RESOLVED: "emails/resolved.txt",
+    EmailNotification.Kind.COMMENT: "emails/comment.txt",
 }
 
 
@@ -55,11 +58,20 @@ def is_configured():
 
 
 def build_body(note):
-    """The plain-text email for one outbox row (the wording lives in templates/emails/)."""
+    """The plain-text email for one outbox row (the wording lives in templates/emails/).
+
+    Template variables: ticket, recipient, link, and comment (only for "new reply" emails).
+    An internal note is never put in an email, whatever the outbox row says.
+    """
     ticket = note.ticket
+    comment = None
+    if note.kind == EmailNotification.Kind.COMMENT:
+        comment = note.comment
+        if comment is None or comment.is_internal:
+            raise EmailError("A reply email needs a public comment; internal notes are never emailed.")
     site = os.environ.get("SITE_URL", "").rstrip("/")
     link = f"{site}{reverse('tickets:ticket_detail', args=[ticket.pk])}" if site else ""
-    context = {"ticket": ticket, "recipient": note.recipient, "link": link}
+    context = {"ticket": ticket, "recipient": note.recipient, "link": link, "comment": comment}
     return render_to_string(TEMPLATES[note.kind], context)
 
 
@@ -161,5 +173,27 @@ def notify_assigned(ticket, agent, actor):
             EmailNotification.objects.queue_assigned(ticket, agent=agent, by=actor)
     except Exception:
         logger.exception("Couldn't queue the assigned email for %s.", ticket.reference)
+        return
+    send_after_commit()
+
+
+def notify_resolved(ticket, actor):
+    """Tell whoever logged the ticket that it was resolved (Dan's helper skips them if they did it or opted out)."""
+    try:
+        with transaction.atomic():
+            EmailNotification.objects.queue_resolved(ticket, by=actor)
+    except Exception:
+        logger.exception("Couldn't queue the resolved email for %s.", ticket.reference)
+        return
+    send_after_commit()
+
+
+def notify_comment(comment):
+    """Tell the other side about a new public comment (Dan's helper ignores internal notes and the writer)."""
+    try:
+        with transaction.atomic():
+            EmailNotification.objects.queue_comment(comment)
+    except Exception:
+        logger.exception("Couldn't queue the reply emails for comment %s.", comment.pk)
         return
     send_after_commit()
