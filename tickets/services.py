@@ -13,14 +13,14 @@ Workflow:
     IN_PROGRESS <-> ON_HOLD
     A RESOLVED ticket can be reopened (back to IN_PROGRESS) by its requester only.
     A CLOSED ticket never changes again.
-    An IT agent can never assign a ticket to themselves (admins can).
+    IT staff can assign a ticket to anyone in IT, themselves included ("take it").
 """
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 
-from .emailing import notify_assigned
+from .emailing import notify_assigned, notify_comment, notify_resolved, notify_taken
 from .models import Ticket, TicketComment, TicketHistory
 
 Status = Ticket.Status
@@ -76,16 +76,14 @@ def _record(ticket, actor, field, old, new):
 def assign_ticket(ticket, actor, agent):
     """Give a ticket to an agent. An OPEN ticket becomes ASSIGNED; reassigning keeps the status.
 
-    An IT agent can't assign a ticket to themselves, whoever logged it: another agent or an
-    admin has to do it. Admins can assign tickets to anyone, themselves included.
+    Any IT person can assign a ticket to any active IT person, themselves included.
 
-    The agent is emailed (if they want that) once the change has been saved.
+    Once the change has been saved, the agent is emailed (if they want that), and the person
+    who logged the ticket and the rest of IT are told who will attend to it.
     """
     _require_it_staff(actor)
     if agent is None or not agent.is_active or not agent.is_it_staff:
         raise WorkflowError("Tickets can only be assigned to active IT staff.")
-    if actor.role == actor.Role.AGENT and agent.pk == actor.pk:
-        raise WorkflowError("IT agents can't assign tickets to themselves. Ask another agent or an admin.")
     ticket = _lock(ticket)
     _require_not_closed(ticket)
     if ticket.assigned_to_id == agent.pk:
@@ -103,12 +101,32 @@ def assign_ticket(ticket, actor, agent):
 
     ticket.save(update_fields=fields)
     notify_assigned(ticket, agent, actor)
+    notify_taken(ticket, agent, actor)
     return ticket
 
 
 @transaction.atomic
+def take_ticket(ticket, actor):
+    """An IT person takes a ticket for themselves ("Take it"). Only a ticket nobody has taken yet.
+
+    Taking a ticket you already have changes nothing. A ticket someone else has is
+    refused: it has to be reassigned on purpose with assign_ticket().
+    """
+    _require_it_staff(actor)
+    ticket = _lock(ticket)
+    if ticket.assigned_to_id and ticket.assigned_to_id != actor.pk:
+        owner = ticket.assigned_to.get_full_name() or ticket.assigned_to.email
+        raise WorkflowError(f"This ticket is already assigned to {owner}.")
+    return assign_ticket(ticket, actor, actor)
+
+
+@transaction.atomic
 def change_status(ticket, actor, new_status, resolution_note=""):
-    """Move a ticket one step along the workflow. Resolving needs a resolution note."""
+    """Move a ticket one step along the workflow. Resolving needs a resolution note.
+
+    When a ticket is resolved, the person who logged it is emailed (if they want that)
+    once the change has been saved.
+    """
     _require_it_staff(actor)
     if new_status not in Status.values:
         raise WorkflowError("Unknown status.")
@@ -135,6 +153,8 @@ def change_status(ticket, actor, new_status, resolution_note=""):
     ticket.status = new_status
     ticket.save(update_fields=fields)
     _record(ticket, actor, Field.STATUS, old_status, new_status)
+    if new_status == Status.RESOLVED:
+        notify_resolved(ticket, actor)
     return ticket
 
 
@@ -193,7 +213,10 @@ def change_category(ticket, actor, category):
 
 @transaction.atomic
 def add_comment(ticket, author, body, is_internal=False):
-    """Add a comment. Only IT staff can write internal notes; you can only comment on tickets you can see."""
+    """Add a comment. Only IT staff can write internal notes; you can only comment on tickets you can see.
+
+    A public comment is emailed to the other side once it has been saved. Internal notes never are.
+    """
     if not Ticket.objects.visible_to(author).filter(pk=ticket.pk).exists():
         raise PermissionDenied
     if is_internal and not author.is_it_staff:
@@ -203,4 +226,6 @@ def add_comment(ticket, author, body, is_internal=False):
         raise WorkflowError("Write a comment first.")
     ticket = _lock(ticket)
     _require_not_closed(ticket)
-    return TicketComment.objects.create(ticket=ticket, author=author, body=body, is_internal=is_internal)
+    comment = TicketComment.objects.create(ticket=ticket, author=author, body=body, is_internal=is_internal)
+    notify_comment(comment)
+    return comment

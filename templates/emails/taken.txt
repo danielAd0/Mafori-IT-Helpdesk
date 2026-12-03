@@ -1,0 +1,11 @@
+{%autoescape off%}Hi {{recipient.first_name|default:"there"}}
+
+{% if recipient == ticket.requester %}{{ agent.get_full_name|default:"An IT agent" }} will attend to your issue.{% else %}{{ agent.get_full_name|default:"An IT agent" }} is handling this ticket.{% endif %}
+
+Ticket: {{ticket.reference}}
+Subject: {{ticket.subject}}
+{%if link%}
+Open it here: {{link}}
+{%endif%}
+Mafori IT Helpdesk
+{%endautoescape%}

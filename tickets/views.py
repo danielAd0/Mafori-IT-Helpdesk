@@ -28,6 +28,7 @@ from .services import (
     change_status,
     next_statuses,
     reopen_ticket,
+    take_ticket,
 )
 
 DASHBOARD_MY_TICKETS = 10
@@ -226,6 +227,14 @@ def ticket_assign(request, pk):
         return _back_to(request, ticket)
     agent = form.cleaned_data["agent"]
     return _run(request, ticket, assign_ticket, agent, done=f"Assigned to {agent.get_full_name() or agent.email}.")
+
+
+@it_staff_required
+@require_POST
+def ticket_take(request, pk):
+    """The "Take it" button: an IT person takes a ticket nobody has yet."""
+    ticket = _get_ticket(request, pk)
+    return _run(request, ticket, take_ticket, done="You've taken this ticket.")
 
 
 @it_staff_required
