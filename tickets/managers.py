@@ -213,3 +213,37 @@ class EmailNotificationQuerySet(models.QuerySet):
                 for person in recipients
             ]
         )
+
+    def queue_taken(self, ticket, agent, by=None):
+        """
+        "<agent> is on it" emails, sent when a ticket is assigned (or an agent takes it):
+        - the person who logged it, if they want own-ticket emails and aren't the agent
+        - every other active IT person with "new tickets" emails on, except the agent
+            (they get the "assigned to you" email instead) and whoever did the assigning
+        Returns the list of rows queued (may be empty). One email per person.
+        """
+        from accounts.models import User
+
+        if agent is None:
+            return []
+        recipients = []
+        requester = ticket.requester
+        if requester.pk != agent.pk and requester.wants_own_ticket_emails():
+            recipients.append(requester)
+        left_out = {agent.pk, requester.pk}
+        if by is not None:
+            left_out.add(by.pk)
+        recipients.extend(User.objects.new_ticket_recipients().exclude(pk__in=left_out))
+        name = agent.get_full_name() or agent.email
+        return self.bulk_create(
+            [
+                self.model(
+                    kind=self.model.Kind.TAKEN,
+                    ticket=ticket,
+                    recipient=person,
+                    to_email=person.email,
+                    subject=f"{name} is handling {ticket.reference}: {ticket.subject}"[:200],
+                )
+                for person in recipients
+            ]
+        )
