@@ -11,6 +11,7 @@ urlpatterns = [
     path("queue/", views.queue, name="queue"),
     path("<int:pk>/", views.ticket_detail, name="ticket_detail"),
     path("<int:pk>/assign/", views.ticket_assign, name="ticket_assign"),
+    path("<int:pk>/take/", views.ticket_take, name="ticket_take"),
     path("<int:pk>/status/", views.ticket_status, name="ticket_status"),
     path("<int:pk>/priority/", views.ticket_priority, name="ticket_priority"),
     path("<int:pk>/category/", views.ticket_category, name="ticket_category"),

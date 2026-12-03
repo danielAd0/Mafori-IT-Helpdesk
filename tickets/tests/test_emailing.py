@@ -186,16 +186,15 @@ class NotifyTests(EmailTestCase):
         with patch("tickets.emailing._start_background_send") as start:
             with self.captureOnCommitCallbacks(execute=True):
                 assign_ticket(ticket, self.admin, self.agent)
-        start.assert_called_once()
-        note = EmailNotification.objects.get(ticket=ticket)
-        self.assertEqual(note.kind, EmailNotification.Kind.ASSIGNED)
+        start.assert_called()  # the assigned email, and now the "taken" emails too
+        note = EmailNotification.objects.get(ticket=ticket, kind=EmailNotification.Kind.ASSIGNED)
         self.assertEqual(note.to_email, "agent@maforigroup.co.za")
 
     def test_no_email_when_the_agent_turned_assigned_emails_off(self):
         ticket = self.ticket()
         with patch("tickets.emailing._start_background_send"):
             assign_ticket(ticket, self.admin, self.quiet_agent)
-        self.assertFalse(EmailNotification.objects.filter(ticket=ticket).exists())
+        self.assertFalse(EmailNotification.objects.filter(ticket=ticket, kind=EmailNotification.Kind.ASSIGNED).exists())
 
     def test_notify_assigned_skips_someone_assigning_it_to_themselves(self):
         ticket = self.ticket()

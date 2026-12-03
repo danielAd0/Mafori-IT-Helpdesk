@@ -1,11 +1,11 @@
-"""An IT agent can't assign a ticket to themselves; an admin can."""
+"""IT staff can assign a ticket to themselves (Dan's request); the "Take it" button is in test_taken.py."""
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
 from tickets.models import Category, Ticket
-from tickets.services import WorkflowError, assign_ticket
+from tickets.services import assign_ticket
 
 Status = Ticket.Status
 
@@ -30,20 +30,17 @@ class SelfAssignTestCase(TestCase):
 
 
 class ServiceTests(SelfAssignTestCase):
-    def test_an_agent_cannot_assign_a_ticket_to_themselves(self):
+    def test_an_agent_can_assign_a_ticket_to_themselves(self):
         ticket = self.make_ticket(self.alice)
-        with self.assertRaises(WorkflowError):
-            assign_ticket(ticket, self.agent, self.agent)
+        assign_ticket(ticket, self.agent, self.agent)
         ticket.refresh_from_db()
-        self.assertIsNone(ticket.assigned_to)
-        self.assertEqual(ticket.status, Status.OPEN)
-        self.assertEqual(ticket.history.count(), 0)
+        self.assertEqual(ticket.assigned_to, self.agent)
+        self.assertEqual(ticket.status, Status.ASSIGNED)
 
-    def test_an_agent_cannot_assign_themselves_a_ticket_they_logged(self):
+    def test_an_agent_can_assign_themselves_a_ticket_they_logged(self):
         ticket = self.make_ticket(self.agent)
-        with self.assertRaises(WorkflowError):
-            assign_ticket(ticket, self.agent, self.agent)
-        self.assertIsNone(Ticket.objects.get(pk=ticket.pk).assigned_to)
+        assign_ticket(ticket, self.agent, self.agent)
+        self.assertEqual(Ticket.objects.get(pk=ticket.pk).assigned_to, self.agent)
 
     def test_an_agent_can_assign_a_ticket_to_another_agent(self):
         ticket = self.make_ticket(self.alice)
@@ -71,17 +68,11 @@ class ButtonTests(SelfAssignTestCase):
         self.assign_url = reverse("tickets:ticket_assign", args=[self.ticket.pk])
         self.detail_url = reverse("tickets:ticket_detail", args=[self.ticket.pk])
 
-    def test_the_assign_button_refuses_an_agent_assigning_themselves(self):
+    def test_the_assign_button_lets_an_agent_assign_themselves(self):
         self.client.force_login(self.agent)
         response = self.client.post(self.assign_url, {"agent": self.agent.pk}, follow=True)
-        self.assertContains(response, "can&#x27;t assign tickets to themselves")
-        self.assertIsNone(Ticket.objects.get(pk=self.ticket.pk).assigned_to)
-
-    def test_the_assign_list_leaves_out_the_agents_own_name(self):
-        self.client.force_login(self.agent)
-        response = self.client.get(self.detail_url)
-        self.assertNotContains(response, ">agent@maforigroup.co.za</option>")
-        self.assertContains(response, ">agent2@maforigroup.co.za</option>")
+        self.assertContains(response, "Assigned to agent@maforigroup.co.za.")
+        self.assertEqual(Ticket.objects.get(pk=self.ticket.pk).assigned_to, self.agent)
 
     def test_the_assign_list_lets_an_admin_pick_themselves(self):
         self.client.force_login(self.admin)
