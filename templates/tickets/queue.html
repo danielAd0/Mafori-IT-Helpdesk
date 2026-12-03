@@ -7,7 +7,12 @@ summary active, unassigned, mine, urgent: counts of work still to do (not resolv
 status_tabs one entry per status: value, label, count (counts cover every visible ticket)
 status the selected status, "" = all except closed
 priority the selected priority, "" = any
-show "mine", "unassigned" or "" = everyone's
+show "mine", "unassigned", "" = everyone's, or one of the agent_options values
+agent_options (to agree with Jack) one entry per active agent/admin, other than the person
+viewing: {"value": "agent-<pk>", "label": "<full name or email>"}, ordered by name.
+The view accepts show=agent-<pk> and filters to that agent. Reusing "show" means the
+status tabs already keep the choice, with no change to their links. Until the view
+sends agent_options, the menu just has the three options above.
 query the search text, "" = no search
 priority_choices (value, label) pairs for the priority menu
 summary is still passed by the view but is not shown on this page.
@@ -59,6 +64,13 @@ Styles: "IT queue" in section 12 of static/css/mafori.css.
       <option value=""{% if not show %} selected{% endif %}>Everyone's tickets</option>
       <option value="mine"{% if show == "mine" %} selected{% endif %}>Assigned to me</option>
       <option value="unassigned"{% if show == "unassigned" %} selected{% endif %}>Not assigned yet</option>
+      {% if agent_options %}
+      <optgroup label="Assigned to">
+        {% for option in agent_options %}
+        <option value="{{ option.value }}"{% if show == option.value %} selected{% endif %}>{{ option.label }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endif %}
     </select>
   </div>
   <div class="filters__actions">
