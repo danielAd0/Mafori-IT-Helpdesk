@@ -355,3 +355,39 @@ class HomePageCleanupTests(SimpleTestCase):
         request.user = User(email="thandi@maforigroup.co.za", first_name="Thandi", role=User.Role.EMPLOYEE)
         html = render_to_string("base.html", request=request)
         self.assertIn('href="/tickets/dashboard/"', html)
+
+
+class QueueAgentFilterTests(SimpleTestCase):
+    """The "Show" menu on templates/tickets/queue.html can pick one agent (agent_options from Jack's view)."""
+
+    def render(self, **extra):
+        request = RequestFactory().get("/tickets/queue/")
+        request.user = User(email="agent@maforigroup.co.za", first_name="Sipho", role=User.Role.AGENT)
+        context = {
+            "tickets": [],
+            "status_tabs": [],
+            "status": "",
+            "priority": "",
+            "show": "",
+            "query": "",
+            "priority_choices": [],
+        }
+        context.update(extra)
+        return render_to_string("tickets/queue.html", context, request=request)
+
+    def test_no_agent_group_until_the_view_sends_options(self):
+        self.assertNotIn('<optgroup label="Assigned to">', self.render())
+
+    def test_lists_agents_and_keeps_the_choice(self):
+        options = [
+            {"value": "agent-4", "label": "Ayanda Khumalo"},
+            {"value": "agent-9", "label": "Bongani Mokoena"},
+        ]
+        html = self.render(agent_options=options, show="agent-9")
+        self.assertIn('<optgroup label="Assigned to">', html)
+        self.assertIn('<option value="agent-4">Ayanda Khumalo</option>', html)
+        self.assertIn('<option value="agent-9" selected>Bongani Mokoena</option>', html)
+
+    def test_names_are_escaped(self):
+        html = self.render(agent_options=[{"value": "agent-1", "label": "<b>Eve</b>"}])
+        self.assertNotIn("<b>Eve</b>", html)
