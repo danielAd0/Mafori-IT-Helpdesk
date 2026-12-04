@@ -3,11 +3,13 @@ IT actions on a ticket (view: tickets.views.ticket_detail, IT staff only, ticket
 Context: ticket, agents, next_statuses [(value, label)], priority_choices [(value, label)],
 categories (active categories, for the Change category form).
 Each form posts to its own view; the views check the role again, so hiding this is not the protection.
-An agent can't assign a ticket to themselves (admins can), so for agents their own name is left
-out of the "Assign to" list and there is no "Assign to me" button.
+Any IT person can assign a ticket to anyone in IT, themselves included, so the "Assign to"
+list shows everyone. On a ticket nobody has yet, "Take it" (tickets:ticket_take) is the
+quick way to pick it up. It is hidden once someone has the ticket: taking a ticket from
+someone else has to be done on purpose with "Reassign to", and the server refuses it anyway.
 
 Field names are fixed by Jack's forms (see "How the IT Helpdesk backend works"):
-assign: agent · status: status, resolution_note · priority: priority · category: category
+take: no fields · assign: agent · status: status, resolution_note · priority: priority · category: category
 
 static/js/staff-actions.js only improves this panel: it shows the resolution note when
 "Resolved" is picked and the warning when "Closed" is picked. Without JavaScript both
@@ -15,6 +17,16 @@ stay visible and everything still works, because the server checks the note itse
 {% endcomment %}
 <section class="card staff-actions" aria-labelledby="actions-heading">
   <h2 id="actions-heading">IT actions</h2>
+
+  {% if not ticket.assigned_to and ticket.status != "CLOSED" %}
+  <div class="staff-actions__group staff-actions__take">
+    <p class="text-muted">Nobody has this ticket yet.</p>
+    <form method="post" action="{% url 'tickets:ticket_take' ticket.pk %}" class="staff-actions__me">
+      {% csrf_token %}
+      <button type="submit" class="btn btn--primary">Take it</button>
+    </form>
+  </div>
+  {% endif %}
 
   {# Status first: it's what agents change most #}
   <div class="staff-actions__group">
@@ -51,13 +63,6 @@ stay visible and everything still works, because the server checks the note itse
   </div>
 
   <div class="staff-actions__group">
-    {% if user.role == "ADMIN" and ticket.assigned_to_id != user.pk %}
-    <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="staff-actions__me">
-      {% csrf_token %}
-      <input type="hidden" name="agent" value="{{ user.pk }}">
-      <button type="submit" class="btn btn--secondary">Assign to me</button>
-    </form>
-    {% endif %}
     <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}" class="form">
       {% csrf_token %}
       <div class="field">
@@ -65,9 +70,7 @@ stay visible and everything still works, because the server checks the note itse
         <select name="agent" id="assign-agent" required>
           <option value="">Choose an agent</option>
           {% for agent in agents %}
-          {% if user.role == "ADMIN" or agent.pk != user.pk %}
           <option value="{{ agent.pk }}"{% if ticket.assigned_to_id == agent.pk %} selected{% endif %}>{{ agent.get_full_name|default:agent.email }}</option>
-          {% endif %}
           {% endfor %}
         </select>
       </div>

@@ -391,3 +391,136 @@ class QueueAgentFilterTests(SimpleTestCase):
     def test_names_are_escaped(self):
         html = self.render(agent_options=[{"value": "agent-1", "label": "<b>Eve</b>"}])
         self.assertNotIn("<b>Eve</b>", html)
+
+
+class TakeItButtonTests(SimpleTestCase):
+    """The "Take it" button (POST to tickets:ticket_take) on the ticket page, dashboard and queue."""
+
+    def setUp(self):
+        self.me = User(pk=3, email="sipho@maforigroup.co.za", first_name="Sipho", role=User.Role.AGENT)
+        self.other = User(pk=4, email="ayanda@maforigroup.co.za", first_name="Ayanda", role=User.Role.AGENT)
+
+    def ticket(self, assigned_to=None, status="OPEN"):
+        return SimpleNamespace(
+            pk=7,
+            reference="MAF-000007",
+            subject="Printer jammed",
+            category=SimpleNamespace(name="Printers"),
+            category_id=1,
+            requester=SimpleNamespace(get_full_name="Lerato Nkosi", email="lerato@maforigroup.co.za"),
+            priority="HIGH",
+            get_priority_display="High",
+            status=status,
+            get_status_display=status.title(),
+            assigned_to=assigned_to,
+            assigned_to_id=assigned_to.pk if assigned_to else None,
+            created_at=datetime(2026, 12, 4, 8, 0, tzinfo=UTC),
+        )
+
+    def staff_actions(self, ticket):
+        context = {
+            "ticket": ticket,
+            "user": self.me,
+            "agents": [self.me, self.other],
+            "next_statuses": [],
+            "priority_choices": [],
+            "categories": [],
+        }
+        return render_to_string("tickets/partials/_staff_actions.html", context)
+
+    def test_ticket_page_offers_take_it_when_nobody_has_it(self):
+        html = self.staff_actions(self.ticket())
+        self.assertIn('action="/tickets/7/take/"', html)
+        self.assertIn(">Take it</button>", html)
+
+    def test_no_take_it_once_someone_has_it(self):
+        self.assertNotIn("/tickets/7/take/", self.staff_actions(self.ticket(assigned_to=self.other)))
+        self.assertNotIn("/tickets/7/take/", self.staff_actions(self.ticket(assigned_to=self.me)))
+
+    def test_agents_can_pick_themselves_in_the_assign_list(self):
+        html = self.staff_actions(self.ticket(assigned_to=self.other))
+        self.assertIn('<option value="3">Sipho</option>', html)
+        self.assertNotIn("Assign to me", html)
+
+    def test_dashboard_unassigned_list(self):
+        context = {
+            "user": self.me,
+            "request": SimpleNamespace(path="/tickets/dashboard/"),
+            "unassigned_count": 1,
+            "unassigned_tickets": [self.ticket()],
+        }
+        html = render_to_string("tickets/partials/_dashboard_agent.html", context)
+        self.assertIn('action="/tickets/7/take/"', html)
+        self.assertIn('name="next" value="/tickets/dashboard/"', html)
+        self.assertNotIn("Claim", html)
+        self.assertNotIn("Another agent or an admin assigns these", html)
+
+    def queue(self, tickets):
+        request = RequestFactory().get("/tickets/queue/?priority=HIGH")
+        # Unsaved (no pk), so the sidebar badge doesn't try to count tickets in a database
+        request.user = User(email="sipho@maforigroup.co.za", first_name="Sipho", role=User.Role.AGENT)
+        context = {
+            "tickets": tickets,
+            "status_tabs": [],
+            "status": "",
+            "priority": "HIGH",
+            "show": "",
+            "query": "",
+            "priority_choices": [],
+        }
+        return render_to_string("tickets/queue.html", context, request=request)
+
+    def test_queue_row_take_it_keeps_the_filters(self):
+        html = self.queue([self.ticket()])
+        self.assertIn('action="/tickets/7/take/"', html)
+        self.assertIn('name="next" value="/tickets/queue/?priority=HIGH"', html)
+
+    def test_queue_no_take_it_on_taken_or_closed_tickets(self):
+        self.assertNotIn("/tickets/7/take/", self.queue([self.ticket(assigned_to=self.other)]))
+        self.assertNotIn("/tickets/7/take/", self.queue([self.ticket(status="CLOSED")]))
+
+
+class TakenEmailTests(SimpleTestCase):
+    """templates/emails/taken.txt: one version for the person who logged it, one for the rest of IT."""
+
+    def setUp(self):
+        self.requester = SimpleNamespace(first_name="Lerato", get_full_name="Lerato Nkosi", email="l@maforigroup.co.za")
+        self.teammate = SimpleNamespace(first_name="Ayanda")
+        self.ticket = SimpleNamespace(
+            reference="MAF-000012",
+            subject="Laptop & dock not charging",
+            category=SimpleNamespace(name="Hardware"),
+            get_priority_display="High",
+            requester=self.requester,
+        )
+        self.agent = SimpleNamespace(get_full_name="Sipho Dlamini", email="sipho@maforigroup.co.za")
+
+    def render(self, recipient, link="https://example.test/tickets/12/"):
+        context = {"recipient": recipient, "ticket": self.ticket, "agent": self.agent, "link": link}
+        return render_to_string("emails/taken.txt", context)
+
+    def test_requester_version(self):
+        text = self.render(self.requester)
+        self.assertTrue(text.startswith("Hi Lerato,"))
+        self.assertIn("Sipho Dlamini from IT is now working on your ticket.", text)
+        self.assertIn("Laptop & dock not charging", text)  # not turned into &amp;
+        self.assertIn("Open your ticket: https://example.test/tickets/12/", text)
+        self.assertNotIn("nobody else needs to pick it up", text)
+        self.assertNotIn("Logged by", text)
+
+    def test_it_version(self):
+        text = self.render(self.teammate)
+        self.assertTrue(text.startswith("Hi Ayanda,"))
+        self.assertIn("Sipho Dlamini is handling MAF-000012, so nobody else needs to pick it up.", text)
+        self.assertIn("Priority:   High", text)
+        self.assertIn("Logged by:  Lerato Nkosi", text)
+        self.assertNotIn("working on your ticket", text)
+
+    def test_without_a_link(self):
+        self.assertIn("go to My tickets", self.render(self.requester, link=""))
+        self.assertIn("in the IT queue", self.render(self.teammate, link=""))
+        self.assertNotIn("\n\n\n", self.render(self.teammate, link=""))
+
+    def test_agent_without_a_name(self):
+        self.agent.get_full_name = ""
+        self.assertIn("sipho@maforigroup.co.za is handling", self.render(self.teammate))

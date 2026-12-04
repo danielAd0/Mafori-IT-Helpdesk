@@ -1,11 +1,51 @@
-{%autoescape off%}Hi {{recipient.first_name|default:"there"}}
+{% comment %}
+  "<agent> is handling this ticket" (owner: Sifiso for the wording, Jack for sending it).
+  Sent when a ticket is assigned or an IT person takes it, to:
+    - the person who logged it (first version below), unless they are the agent
+    - every other IT person with "Email me about new tickets" on (second version),
+      except the agent (they get "Assigned to you") and whoever did the assigning
 
-{% if recipient == ticket.requester %}{{ agent.get_full_name|default:"An IT agent" }} will attend to your issue.{% else %}{{ agent.get_full_name|default:"An IT agent" }} is handling this ticket.{% endif %}
+  Context from tickets/emailing.py build_body():
+    recipient  who this email is for
+    ticket     reference, subject, category.name, priority, requester
+    agent      who has the ticket now (ticket.assigned_to)
+    link       full address of the ticket page; empty when SITE_URL isn't set
 
-Ticket: {{ticket.reference}}
-Subject: {{ticket.subject}}
-{%if link%}
-Open it here: {{link}}
-{%endif%}
+  - Plain text, so autoescape is off. Don't add HTML.
+  - "You'll get an email when it's resolved" is true for the requester: they only get this
+    email if own-ticket emails are on, and that same setting sends the resolved email.
+{% endcomment %}{% autoescape off %}{% with name=agent.get_full_name|default:agent.email|default:"An IT agent" %}Hi {{ recipient.first_name|default:"there" }},
+{% if recipient == ticket.requester %}
+Good news: {{ name }} from IT is now working on your ticket.
+
+Ticket:    {{ ticket.reference }}
+Subject:   {{ ticket.subject }}
+Category:  {{ ticket.category.name }}
+
+They'll keep the ticket updated, and you'll get an email when it's resolved. If you have anything to add, like when the problem started or a time that suits you, open the ticket and add a comment.
+{% if link %}
+Open your ticket: {{ link }}
+{% else %}
+To find it, sign in to the Mafori IT Helpdesk and go to My tickets.
+{% endif %}
+Thanks,
 Mafori IT Helpdesk
-{%endautoescape%}
+
+This is an automatic email. Please don't reply to it; add a comment on the ticket instead.
+{% else %}
+{{ name }} is handling {{ ticket.reference }}, so nobody else needs to pick it up.
+
+Ticket:     {{ ticket.reference }}
+Subject:    {{ ticket.subject }}
+Category:   {{ ticket.category.name }}
+Priority:   {{ ticket.get_priority_display }}
+Logged by:  {{ ticket.requester.get_full_name|default:ticket.requester.email }}
+{% if link %}
+Open the ticket: {{ link }}
+{% else %}
+To find it, sign in to the Mafori IT Helpdesk and open {{ ticket.reference }} in the IT queue.
+{% endif %}
+Mafori IT Helpdesk
+
+You get this email because "Email me about new tickets" is on for your account. An admin can switch it off for you.
+{% endif %}{% endwith %}{% endautoescape %}
