@@ -147,6 +147,18 @@ class User(AbstractUser):
         """True if this person should get emails about tickets assigned to them (IT staff only)."""
         return self.is_it_staff and self.notify_assigned and bool(self.email)
 
+    @property
+    def needs_two_factor(self):
+        """Admins must use two-factor login: one admin account can see and change everything."""
+        return self.is_active and self.role == self.Role.ADMIN
+
+    @property
+    def has_two_factor(self):
+        """True once this person has set up an authenticator app (a confirmed device)."""
+        from django_otp.plugins.otp_totp.models import TOTPDevice
+
+        return TOTPDevice.objects.filter(user=self, confirmed=True).exists()
+
     def wants_own_ticket_emails(self):
         """True if this person should get emails about tickets they logged (anyone active)."""
         return self.is_active and self.notify_own_tickets and bool(self.email)

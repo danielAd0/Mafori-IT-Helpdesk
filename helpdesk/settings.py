@@ -56,6 +56,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Two-factor login (Dan: the tables; Jack: the login step). Authenticator-app codes,
+    # plus one-time backup codes for when someone loses their phone.
+    "django_otp",
+    "django_otp.plugins.otp_totp",
+    "django_otp.plugins.otp_static",
     # Our apps
     "accounts",
     "tickets",
@@ -69,6 +74,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Adds request.user.is_verified(): True once the person has passed the two-factor step
+    "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Jack (Milestone 1): everything needs a login, and anyone still on a
@@ -191,6 +198,16 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# Uploaded ticket attachments (Dan). Saved here on a laptop. Never served directly:
+# Jack's download view checks who may see each file first, so there's no MEDIA_URL.
+# The live site needs lasting storage (Render's disk is wiped on every deploy):
+# see "Attachments on the live site" in docs/PROJECT.md before go-live.
+MEDIA_ROOT = BASE_DIR / "media"
+
+# Resolved tickets close by themselves after this many days, if nobody reopens them
+# (python manage.py close_stale_resolved).
+AUTO_CLOSE_AFTER_DAYS = int(env("AUTO_CLOSE_AFTER_DAYS", "5"))
 
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
