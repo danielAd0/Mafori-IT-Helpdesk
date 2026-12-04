@@ -8,7 +8,15 @@ the app's own pages, which record every change.
 
 from django.contrib import admin
 
-from .models import Category, EmailNotification, Location, Ticket, TicketComment, TicketHistory
+from .models import (
+    Category,
+    EmailNotification,
+    Location,
+    Ticket,
+    TicketAttachment,
+    TicketComment,
+    TicketHistory,
+)
 
 
 @admin.register(Category)
@@ -55,10 +63,47 @@ class HistoryInline(admin.TabularInline):
         return False
 
 
+class AttachmentInline(admin.TabularInline):
+    model = TicketAttachment
+    extra = 0
+    fields = ("created_at", "original_name", "size", "uploaded_by", "comment")
+    readonly_fields = fields
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class OverdueFilter(admin.SimpleListFilter):
+    title = "due"
+    parameter_name = "due"
+
+    def lookups(self, request, model_admin):
+        return [("overdue", "Overdue"), ("soon", "Due in the next 2 hours")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "overdue":
+            return queryset.overdue()
+        if self.value() == "soon":
+            return queryset.due_soon()
+        return queryset
+
+
 @admin.register(Ticket)
 class TicketAdmin(admin.ModelAdmin):
-    list_display = ("reference", "subject", "status", "priority", "category", "requester", "assigned_to", "created_at")
-    list_filter = ("status", "priority", "category")
+    list_display = (
+        "reference",
+        "subject",
+        "status",
+        "priority",
+        "category",
+        "requester",
+        "assigned_to",
+        "created_at",
+        "due_at",
+        "overdue",
+    )
+    list_filter = (OverdueFilter, "status", "priority", "category")
     search_fields = ("subject", "description", "requester__email", "requester__first_name", "requester__last_name")
     list_select_related = ("category", "requester", "assigned_to")
     readonly_fields = (
@@ -72,12 +117,18 @@ class TicketAdmin(admin.ModelAdmin):
         "updated_at",
         "resolved_at",
         "closed_at",
+        "due_at",
+        "first_response_at",
     )
-    inlines = [CommentInline, HistoryInline]
+    inlines = [CommentInline, AttachmentInline, HistoryInline]
 
     @admin.display(description="Reference", ordering="id")
     def reference(self, obj):
         return obj.reference
+
+    @admin.display(description="Overdue", boolean=True)
+    def overdue(self, obj):
+        return obj.is_overdue
 
     def has_add_permission(self, request):
         return False  # tickets are logged through the app
@@ -88,7 +139,12 @@ class TicketAdmin(admin.ModelAdmin):
 
 @admin.register(TicketHistory)
 class TicketHistoryAdmin(admin.ModelAdmin):
-    list_display = ("ticket", "field", "old_value", "new_value", "changed_by", "changed_at")
+    list_display = ("ticket", "field", "old_value", "new_value", "who", "changed_at")
+
+    @admin.display(description="Changed by", ordering="changed_by")
+    def who(self, obj):
+        return obj.changed_by or "System"
+
     list_filter = ("field",)
 
     def has_add_permission(self, request):

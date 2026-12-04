@@ -8,11 +8,16 @@ Rules carried over from the design doc:
     not just by the forms.
 """
 
+import os
+import uuid
+from datetime import timedelta
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
-from .managers import EmailNotificationQuerySet, TicketCommentQuerySet, TicketQuerySet
+from .managers import EmailNotificationQuerySet, TicketAttachmentQuerySet, TicketCommentQuerySet, TicketQuerySet
 
 
 class Category(models.Model):
@@ -91,6 +96,27 @@ class Ticket(models.Model):
     resolved_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     resolution_note = models.TextField(blank=True)
+    # Response-time tracking (owner: Dan). due_at is set from the priority automatically;
+    # first_response_at is stamped by record_first_response() the first time IT responds.
+    due_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When this ticket should be resolved by. Set from the priority; moves if the priority changes.",
+    )
+    first_response_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When IT first replied or changed something on the ticket.",
+    )
+
+    # How long each priority gets before a ticket counts as overdue (calendar time, not office hours).
+    # Change these here; existing open tickets pick up a new target the next time their priority changes.
+    RESOLVE_WITHIN = {
+        "CRITICAL": timedelta(hours=4),
+        "HIGH": timedelta(days=1),
+        "MEDIUM": timedelta(days=3),
+        "LOW": timedelta(days=5),
+    }
 
     objects = TicketQuerySet.as_manager()
 
@@ -100,6 +126,7 @@ class Ticket(models.Model):
             models.Index(fields=["status", "priority"], name="ticket_queue_idx"),
             models.Index(fields=["assigned_to", "status"], name="ticket_agent_idx"),
             models.Index(fields=["requester", "-created_at"], name="ticket_requester_idx"),
+            models.Index(fields=["status", "due_at"], name="ticket_due_idx"),
         ]
         constraints = [
             models.CheckConstraint(
@@ -115,10 +142,44 @@ class Ticket(models.Model):
     def __str__(self):
         return f"{self.reference} {self.subject}"
 
+    def save(self, *args, **kwargs):
+        priority_changed = getattr(self, "_loaded_priority", None) not in (None, self.priority)
+        if self.due_at is None or priority_changed:
+            start = self.created_at or timezone.now()
+            self.due_at = start + self.RESOLVE_WITHIN.get(self.priority, self.RESOLVE_WITHIN["MEDIUM"])
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None and "due_at" not in update_fields:
+                kwargs["update_fields"] = [*update_fields, "due_at"]
+        super().save(*args, **kwargs)
+        self._loaded_priority = self.priority
+
     @property
     def reference(self):
         """What people see and quote: MAF-000042."""
         return f"MAF-{self.pk:06d}" if self.pk else ""
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        ticket = super().from_db(db, field_names, values)
+        # Remember the priority as loaded, so save() can tell when it changes
+        ticket._loaded_priority = ticket.__dict__.get("priority")
+        return ticket
+
+    @property
+    def is_overdue(self):
+        """Past its due time and still waiting on IT (not resolved, closed or on hold)."""
+        return self.due_at is not None and self.status in TicketQuerySet.WAITING_ON_IT and self.due_at < timezone.now()
+
+    def record_first_response(self, when=None):
+        """
+        Stamp the first time IT responded. Only the first call counts; later calls do nothing.
+        Jack calls this when an IT person comments publicly or changes the ticket.
+        """
+        when = when or timezone.now()
+        updated = Ticket.objects.filter(pk=self.pk, first_response_at__isnull=True).update(first_response_at=when)
+        if updated:
+            self.first_response_at = when
+        return bool(updated)
 
 
 class TicketComment(models.Model):
@@ -152,7 +213,14 @@ class TicketHistory(models.Model):
         CATEGORY = "CATEGORY", "Category"
 
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="history")
-    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="ticket_changes")
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ticket_changes",
+        help_text="Empty means the system did it (for example auto-closing a resolved ticket).",
+    )
     field = models.CharField(max_length=12, choices=Field.choices)
     old_value = models.CharField(max_length=100, blank=True)
     new_value = models.CharField(max_length=100, blank=True)
@@ -265,3 +333,110 @@ class EmailNotification(models.Model):
         self.attempts += 1
         self.last_error = str(error)[:2000]
         self.save(update_fields=["status", "attempts", "last_error"])
+
+
+def attachment_path(instance, filename):
+    """
+    Where an attachment is saved: tickets/<ticket id>/<random name>.<ext>.
+    The random name means nobody can guess another file's address, and two
+    uploads called "screenshot.png" never overwrite each other.
+    """
+    ext = os.path.splitext(filename)[1].lower()
+    return f"tickets/{instance.ticket_id}/{uuid.uuid4().hex}{ext}"
+
+
+class TicketAttachment(models.Model):
+    """
+    A file on a ticket: a screenshot, an error log, a PDF (owner: Dan).
+
+    Files are never served straight from storage: Jack's download view checks
+    TicketAttachment.objects.visible_to(user) first, the same rule as tickets
+    and comments. Attachments on internal notes are IT-only.
+    """
+
+    MAX_SIZE = 10 * 1024 * 1024  # 10 MB
+    MAX_PER_TICKET = 20
+    # Allowed types, and the first bytes a real file of that type starts with
+    # (so a renamed .exe can't pass as a .png). None means "text, no fixed start".
+    ALLOWED = {
+        ".png": (b"\x89PNG\r\n\x1a\n",),
+        ".jpg": (b"\xff\xd8\xff",),
+        ".jpeg": (b"\xff\xd8\xff",),
+        ".gif": (b"GIF87a", b"GIF89a"),
+        ".webp": (b"RIFF",),
+        ".pdf": (b"%PDF-",),
+        ".docx": (b"PK\x03\x04",),
+        ".xlsx": (b"PK\x03\x04",),
+        ".txt": None,
+        ".log": None,
+        ".csv": None,
+    }
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="attachments")
+    comment = models.ForeignKey(
+        TicketComment,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="attachments",
+        help_text="Empty when the file was added with the ticket itself.",
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="ticket_attachments"
+    )
+    file = models.FileField(upload_to=attachment_path, max_length=255)
+    original_name = models.CharField(max_length=255, help_text="The file name as uploaded, for display only.")
+    size = models.PositiveIntegerField(help_text="In bytes.")
+    content_type = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TicketAttachmentQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["ticket", "created_at"], name="attachment_ticket_idx")]
+
+    def __str__(self):
+        return f"{self.original_name} on {self.ticket.reference}"
+
+    @classmethod
+    def check_upload(cls, uploaded_file, ticket=None):
+        """
+        Raise ValidationError if this upload isn't allowed: too big, wrong type, a type
+        that doesn't match its contents, or the ticket already has the maximum.
+        Jack's form calls this before saving.
+        """
+        name = os.path.basename(uploaded_file.name or "")
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in cls.ALLOWED:
+            allowed = ", ".join(sorted(e.lstrip(".") for e in cls.ALLOWED))
+            raise ValidationError(f"That file type isn't allowed. Allowed: {allowed}.", code="type")
+        if uploaded_file.size > cls.MAX_SIZE:
+            raise ValidationError("Files can be up to 10 MB.", code="size")
+        if uploaded_file.size == 0:
+            raise ValidationError("That file is empty.", code="empty")
+        starts = cls.ALLOWED[ext]
+        if starts is not None:
+            uploaded_file.seek(0)
+            head = uploaded_file.read(16)
+            uploaded_file.seek(0)
+            if not any(head.startswith(start) for start in starts):
+                raise ValidationError(
+                    "That file doesn't look like a real ." + ext.lstrip(".") + " file.", code="mismatch"
+                )
+        if ticket is not None and ticket.pk and cls.objects.filter(ticket=ticket).count() >= cls.MAX_PER_TICKET:
+            raise ValidationError(f"A ticket can have up to {cls.MAX_PER_TICKET} files.", code="too_many")
+
+    @classmethod
+    def create_from_upload(cls, uploaded_file, ticket, uploaded_by, comment=None):
+        """Check the upload, then save it. Returns the new attachment."""
+        cls.check_upload(uploaded_file, ticket)
+        return cls.objects.create(
+            ticket=ticket,
+            comment=comment,
+            uploaded_by=uploaded_by,
+            file=uploaded_file,
+            original_name=os.path.basename(uploaded_file.name)[:255],
+            size=uploaded_file.size,
+            content_type=(getattr(uploaded_file, "content_type", "") or "")[:100],
+        )

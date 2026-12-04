@@ -12,9 +12,11 @@ Examples:
 """
 
 import re
+from datetime import timedelta
 
 from django.db import models
 from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.utils import timezone
 
 
 class TicketQuerySet(models.QuerySet):
@@ -82,6 +84,26 @@ class TicketQuerySet(models.QuerySet):
             match |= Q(pk=int(number.group(1)))
         return self.filter(match)
 
+    # Statuses where the ball is in IT's court. ON_HOLD (waiting on the user or a part) doesn't count.
+    WAITING_ON_IT = ("OPEN", "ASSIGNED", "IN_PROGRESS")
+
+    def overdue(self, now=None):
+        """Tickets past their due time that IT still has to act on. Oldest due first."""
+        now = now or timezone.now()
+        return self.filter(status__in=self.WAITING_ON_IT, due_at__lt=now).order_by("due_at")
+
+    def due_soon(self, hours=2, now=None):
+        """Not overdue yet, but due within the next `hours`. Soonest first."""
+        now = now or timezone.now()
+        return self.filter(
+            status__in=self.WAITING_ON_IT, due_at__gte=now, due_at__lt=now + timedelta(hours=hours)
+        ).order_by("due_at")
+
+    def stale_resolved(self, days, now=None):
+        """Resolved tickets nobody reopened within `days` days: ready to close automatically."""
+        now = now or timezone.now()
+        return self.filter(status="RESOLVED", resolved_at__lt=now - timedelta(days=days))
+
     def status_counts(self):
         """Every status with its count, zeros included, in workflow order: {"OPEN": 3, ...}."""
         found = dict(self.order_by().values_list("status").annotate(n=Count("id")))
@@ -108,6 +130,19 @@ class TicketCommentQuerySet(models.QuerySet):
         if user.is_it_staff:
             return self.all()
         return self.filter(is_internal=False, ticket__requester=user)
+
+
+class TicketAttachmentQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """
+        Files this user may open (owner: Dan). IT staff: all. Employees: files on their own
+        tickets, except files on internal notes. Use this in the download view, always.
+        """
+        if user is None or not user.is_authenticated or not user.is_active:
+            return self.none()
+        if user.is_it_staff:
+            return self
+        return self.filter(ticket__requester=user).filter(Q(comment__isnull=True) | Q(comment__is_internal=False))
 
 
 class EmailNotificationQuerySet(models.QuerySet):

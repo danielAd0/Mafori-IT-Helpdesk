@@ -5,3 +5,4 @@ ruff>=0.6
 gunicorn>=23,<24
 whitenoise>=6.8,<7
 dj-database-url>=2.3,<4
+django-otp>=1.5,<2
