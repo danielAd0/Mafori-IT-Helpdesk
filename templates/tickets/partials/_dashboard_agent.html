@@ -11,17 +11,16 @@ resolved_today_count tickets resolved since midnight
 my_tickets this agent's active tickets, most urgent first (up to 10)
 unassigned_tickets the most urgent unassigned tickets (up to 5)
 
-Buttons reuse Jack's existing addresses, so no new backend is needed for them:
-Start work / Resume POST status=IN_PROGRESS to tickets:ticket_status
-Claim POST agent=<this user> to tickets:ticket_assign. Admins only: agents can't
-    assign tickets to themselves (#25), so they get an Open link instead.
-    Resolve a link to the ticket page, because resolving needs a note
-    The hidden "next" field brings the person back here afterwards (Jack's _back_to()
-    in tickets/views.py only follows it if it is a page on this site).
+Buttons (each is a POST form with the CSRF token):
+  Start work / Resume  status=IN_PROGRESS to tickets:ticket_status
+  Take it              tickets:ticket_take, on unassigned tickets. Any IT person can take one.
+  Resolve              a link to the ticket page, because resolving needs a note
+The hidden "next" field brings the person back here afterwards (Jack's _back_to()
+in tickets/views.py only follows it if it is a page on this site).
 
-    Colour is kept for meaning only: numbers and cards are neutral, orange marks the
-    one thing to act on, and red only appears next to critical work.
-    {% endcomment %}
+Colour is kept for meaning only: numbers and cards are neutral, orange marks the
+one thing to act on, and red only appears next to critical work.
+{% endcomment %}
     {% url 'tickets:queue' as queue_url %}
 
     <section class="stat-grid" aria-label="Today at a glance">
@@ -118,7 +117,7 @@ Claim POST agent=<this user> to tickets:ticket_assign. Admins only: agents can't
             <div class="dash-panel__head">
                 <div>
                     <h2 id="pool-heading">Unassigned <span class="count">{{ unassigned_count|default:"0" }}</span></h2>
-                    <p class="text-muted">Most urgent first.{% if user.role == "ADMIN" %} Claim one to take it on.{% else %} Another agent or an admin assigns these.{% endif %}</p>
+                    <p class="text-muted">Most urgent first. Take one to start on it.</p>
                 </div>
             </div>
 
@@ -134,18 +133,11 @@ Claim POST agent=<this user> to tickets:ticket_assign. Admins only: agents can't
                     <div class="pool__bottom">
                         <span class="table__meta">{{ ticket.category.name }} · {{ ticket.requester.get_full_name|default:ticket.requester.email }} · <time
                                 datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M" }}</time></span>
-                        {% if user.role == "ADMIN" %}
-                        <form method="post" action="{% url 'tickets:ticket_assign' ticket.pk %}">
+                        <form method="post" action="{% url 'tickets:ticket_take' ticket.pk %}">
                             {% csrf_token %}
-                            <input type="hidden" name="agent" value="{{ user.pk }}">
                             <input type="hidden" name="next" value="{{ request.path }}">
-                            <button type="submit" class="btn btn--secondary btn--sm">Claim<span class="visually-hidden">
-                                    {{ ticket.reference }}</span></button>
+                            <button type="submit" class="btn btn--secondary btn--sm">Take it<span class="visually-hidden">: {{ ticket.reference }}</span></button>
                         </form>
-                        {% else %}
-                        <a class="btn btn--secondary btn--sm"
-                            href="{% url 'tickets:ticket_detail' ticket.pk %}">Open<span class="visually-hidden"> {{ ticket.reference }}</span></a>
-                        {% endif %}
                     </div>
                 </li>
                 {% endfor %}

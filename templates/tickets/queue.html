@@ -14,6 +14,8 @@ The view accepts show=agent-<pk> and filters to that agent. Reusing "show" means
 status tabs already keep the choice, with no change to their links. Until the view
 sends agent_options, the menu just has the three options above.
 query the search text, "" = no search
+Unassigned rows get a "Take it" button (POST to tickets:ticket_take, with "next" set to
+this page and its filters, so the agent comes back to the same view).
 priority_choices (value, label) pairs for the priority menu
 summary is still passed by the view but is not shown on this page.
 query still filters (?q=...) but there is no search box; tabs and Filter keep it.
@@ -104,7 +106,7 @@ Styles: "IT queue" in section 12 of static/css/mafori.css.
         <td data-label="Category">{{ ticket.category.name }}</td>
         <td data-label="Priority">{% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}</td>
         <td data-label="Status">{% include "partials/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}</td>
-        <td data-label="Assigned to">{% if not ticket.assigned_to %}<span class="queue-unassigned">Not assigned yet</span>{% elif ticket.assigned_to_id == user.pk %}<strong>You</strong>{% else %}{{ ticket.assigned_to.get_full_name|default:ticket.assigned_to.email }}{% endif %}</td>
+        <td data-label="Assigned to">{% if not ticket.assigned_to %}<div class="queue-take"><span class="queue-unassigned">Not assigned yet</span>{% if ticket.status != "CLOSED" %}<form method="post" action="{% url 'tickets:ticket_take' ticket.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="btn btn--secondary btn--sm">Take it<span class="visually-hidden">: {{ ticket.reference }}</span></button></form>{% endif %}</div>{% elif ticket.assigned_to_id == user.pk %}<strong>You</strong>{% else %}{{ ticket.assigned_to.get_full_name|default:ticket.assigned_to.email }}{% endif %}</td>
         <td data-label="Logged"><time datetime="{{ ticket.created_at|date:'c' }}">{{ ticket.created_at|date:"j M Y" }}</time></td>
       </tr>
       {% endfor %}

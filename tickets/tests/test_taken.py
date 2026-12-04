@@ -103,8 +103,13 @@ class TakenEmailTests(TakenTestCase):
         assign_ticket(self.ticket, self.admin, self.agent)
         to_requester = EmailNotification.objects.get(kind=Kind.TAKEN, to_email=self.requester.email)
         to_team = EmailNotification.objects.get(kind=Kind.TAKEN, to_email=self.other_agent.email)
-        self.assertIn("Ann Agent will attend to your issue", build_body(to_requester))
-        self.assertIn("Ann Agent is handling this ticket", build_body(to_team))
+        requester_text = build_body(to_requester)
+        team_text = build_body(to_team)
+        # The requester gets the "working on your ticket" version, the rest of IT the "handling" one
+        self.assertIn("Ann Agent from IT is now working on your ticket", requester_text)
+        self.assertNotIn("nobody else needs to pick it up", requester_text)
+        self.assertIn(f"Ann Agent is handling {self.ticket.reference}, so nobody else needs to pick it up", team_text)
+        self.assertNotIn("working on your ticket", team_text)
 
     def test_a_failure_while_queueing_never_stops_the_assignment(self):
         with patch.object(EmailNotificationQuerySet, "queue_taken", side_effect=RuntimeError("boom")):
