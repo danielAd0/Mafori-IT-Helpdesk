@@ -1,16 +1,29 @@
 {% comment %}
   Add a comment (view: tickets.views.ticket_comment). Shown while the ticket is not closed.
   Only IT staff see the "internal note" box; the service refuses it from anyone else.
+  Attachments (to agree with Jack): the file box only shows when the view sends
+  attachment_accept (e.g. ".png,.jpg,.pdf", built from TicketAttachment.ALLOWED). The view
+  reads request.FILES.getlist("attachments") and saves each with
+  TicketAttachment.create_from_upload(file, ticket, user, comment=comment), showing any
+  ValidationError as an error message. Files on an internal note are IT-only too.
+  Keep the help line in step with TicketAttachment.ALLOWED and MAX_SIZE.
 {% endcomment %}
 {% if can_comment %}
 <section class="card" aria-labelledby="add-comment-heading">
   <h2 id="add-comment-heading">Add a comment</h2>
-  <form method="post" action="{% url 'tickets:ticket_comment' ticket.pk %}" class="form">
+  <form method="post" action="{% url 'tickets:ticket_comment' ticket.pk %}" class="form" enctype="multipart/form-data">
     {% csrf_token %}
     <div class="field">
       <label for="comment-body">{% if user.is_it_staff %}Comment or note{% else %}Your comment{% endif %}</label>
       <textarea name="body" id="comment-body" rows="4" maxlength="5000" required></textarea>
     </div>
+    {% if attachment_accept %}
+    <div class="field">
+      <label for="comment-files">Attach files <span class="field__optional">(optional)</span></label>
+      <input type="file" name="attachments" id="comment-files" multiple accept="{{ attachment_accept }}" aria-describedby="comment-files-help">
+      <span class="field__help" id="comment-files-help">Screenshots, PDFs, Word or Excel files, or text logs. Up to 10 MB each.</span>
+    </div>
+    {% endif %}
     {% if user.is_it_staff %}
     <div class="field">
       <label for="comment-internal"><input type="checkbox" name="is_internal" id="comment-internal"> Internal note (IT only: the requester never sees it)</label>

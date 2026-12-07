@@ -5,6 +5,9 @@
     subject, category (active categories only), priority, description, asset_tag, location
   Requester and status are set by Jack's view, so they never appear here.
   Help text gets id "<field id>_helptext": Django adds aria-describedby pointing at it.
+  Attachments: the form is multipart so files can be sent. Jack adds an "attachments" field
+  to TicketForm (a multiple-file input, with help text and the accept list); the loop
+  below then shows it and its errors like any other field. Until then nothing changes.
 {% endcomment %}
 {% block title %}Log a ticket{% endblock %}
 
@@ -23,7 +26,7 @@
 </div>
 
 <div class="split">
-  <form method="post" class="card form split__main" novalidate>
+  <form method="post" class="card form split__main" enctype="multipart/form-data" novalidate>
     {% csrf_token %}
 
     {% if form.errors %}

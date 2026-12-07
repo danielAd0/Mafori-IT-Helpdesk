@@ -18,6 +18,8 @@ Buttons (each is a POST form with the CSRF token):
 The hidden "next" field brings the person back here afterwards (Jack's _back_to()
 in tickets/views.py only follows it if it is a page on this site).
 
+Red "Overdue" flags come from ticket.is_overdue (Dan), next to the ticket number.
+
 Colour is kept for meaning only: numbers and cards are neutral, orange marks the
 one thing to act on, and red only appears next to critical work.
 {% endcomment %}
@@ -76,7 +78,7 @@ one thing to act on, and red only appears next to critical work.
                         {% for ticket in my_tickets %}
                         <tr class="{% if ticket.priority == 'CRITICAL' %}queue-row--critical{% endif %}">
                             <td data-label="Ticket"><a class="ticket-ref"
-                                    href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a></td>
+                                    href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a>{% if ticket.is_overdue %} <span class="flag-overdue">Overdue</span>{% endif %}</td>
                             <td data-label="Subject">
                                 <div>
                                     <span class="table__subject">{{ ticket.subject }}</span>
@@ -126,7 +128,7 @@ one thing to act on, and red only appears next to critical work.
                 {% for ticket in unassigned_tickets %}
                 <li class="pool__item">
                     <div class="pool__top">
-                        <a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a>
+                        <a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a>{% if ticket.is_overdue %} <span class="flag-overdue">Overdue</span>{% endif %}
                         {% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}
                     </div>
                     <p class="pool__subject"><a href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.subject }}</a></p>

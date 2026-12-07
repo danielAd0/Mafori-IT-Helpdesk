@@ -1248,6 +1248,12 @@ form.split__main {
   background: #e8e8e8;
 }
 
+/* The "Overdue" tab's count is red, so it stands out from the status counts */
+.status-tabs__overdue .count {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
 /* Filter box */
 .filters {
   display: flex;
@@ -1300,6 +1306,23 @@ form.split__main {
 /* Critical work gets a red edge; nothing else is coloured by priority */
 .queue-row--critical td:first-child {
   box-shadow: inset 4px 0 0 var(--danger);
+}
+
+/* Red "Overdue" flag (ticket.is_overdue): under the reference in the queue, and on the ticket page */
+.flag-overdue {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
 .queue-unassigned {
@@ -1557,6 +1580,77 @@ form.split__main {
 
 .history__who {
   font-weight: 600;
+}
+
+/* Changes made by the system (auto-close), not a person */
+.history__who--system {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Files on a ticket (ticket_detail.html) */
+.file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.file-list__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.file-list__item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.file-list__icon {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.1rem;
+  color: var(--text-muted);
+}
+
+.file-list__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-list__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.file-list__meta {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.file-list__meta .comment__tag {
+  margin-left: 0;
+}
+
+/* File picker on "Log a ticket" and the comment form */
+.field input[type="file"] {
+  display: block;
+  width: 100%;
+  padding: 0.6rem;
+  font: inherit;
+  background: #fff;
+  border: 1px dashed var(--border-strong, #9a9a9a);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+.field input[type="file"]:focus-visible {
+  outline: 3px solid var(--orange);
+  outline-offset: 2px;
 }
 
 .history__what strong {
