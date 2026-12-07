@@ -14,6 +14,10 @@ Workflow:
     A RESOLVED ticket can be reopened (back to IN_PROGRESS) by its requester only.
     A CLOSED ticket never changes again.
     IT staff can assign a ticket to anyone in IT, themselves included ("take it").
+
+Response times: the first time IT responds to a ticket (a public comment, or any change
+made by IT) the ticket's first_response_at is stamped, through Ticket.record_first_response().
+An internal note is not a response, because the person who logged the ticket never sees it.
 """
 
 from django.core.exceptions import PermissionDenied
@@ -100,6 +104,7 @@ def assign_ticket(ticket, actor, agent):
         _record(ticket, actor, Field.STATUS, Status.OPEN, Status.ASSIGNED)
 
     ticket.save(update_fields=fields)
+    ticket.record_first_response()
     notify_assigned(ticket, agent, actor)
     notify_taken(ticket, agent, actor)
     return ticket
@@ -153,6 +158,7 @@ def change_status(ticket, actor, new_status, resolution_note=""):
     ticket.status = new_status
     ticket.save(update_fields=fields)
     _record(ticket, actor, Field.STATUS, old_status, new_status)
+    ticket.record_first_response()
     if new_status == Status.RESOLVED:
         notify_resolved(ticket, actor)
     return ticket
@@ -190,6 +196,7 @@ def change_priority(ticket, actor, priority):
     ticket.priority = priority
     ticket.save(update_fields=["priority", "updated_at"])
     _record(ticket, actor, Field.PRIORITY, old_priority, priority)
+    ticket.record_first_response()
     return ticket
 
 
@@ -208,6 +215,7 @@ def change_category(ticket, actor, category):
     ticket.category = category
     ticket.save(update_fields=["category", "updated_at"])
     _record(ticket, actor, Field.CATEGORY, old_name, category.name)
+    ticket.record_first_response()
     return ticket
 
 
@@ -216,6 +224,8 @@ def add_comment(ticket, author, body, is_internal=False):
     """Add a comment. Only IT staff can write internal notes; you can only comment on tickets you can see.
 
     A public comment is emailed to the other side once it has been saved. Internal notes never are.
+    A public comment from IT is IT's first response to the ticket (an internal note isn't, and neither
+    is an IT person commenting on a ticket they logged themselves).
     """
     if not Ticket.objects.visible_to(author).filter(pk=ticket.pk).exists():
         raise PermissionDenied
@@ -227,5 +237,7 @@ def add_comment(ticket, author, body, is_internal=False):
     ticket = _lock(ticket)
     _require_not_closed(ticket)
     comment = TicketComment.objects.create(ticket=ticket, author=author, body=body, is_internal=is_internal)
+    if author.is_it_staff and not is_internal and author.pk != ticket.requester_id:
+        ticket.record_first_response()
     notify_comment(comment)
     return comment
