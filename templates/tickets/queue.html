@@ -14,6 +14,11 @@ The view accepts show=agent-<pk> and filters to that agent. Reusing "show" means
 status tabs already keep the choice, with no change to their links. Until the view
 sends agent_options, the menu just has the three options above.
 query the search text, "" = no search
+overdue (to agree with Jack) True when ?overdue=1: only Ticket.objects.overdue() tickets
+(past due_at and still waiting on IT), most overdue first. Other filters still apply.
+overdue_count how many visible tickets are overdue. The "Overdue" tab only appears once the
+view sends this, so the link never leads to a page that ignores it.
+Each row shows a red "Overdue" flag from ticket.is_overdue (Dan's property), on any tab.
 Unassigned rows get a "Take it" button (POST to tickets:ticket_take, with "next" set to
 this page and its filters, so the agent comes back to the same view).
 priority_choices (value, label) pairs for the priority menu
@@ -35,13 +40,16 @@ Styles: "IT queue" in section 12 of static/css/mafori.css.
 {% block content %}
 <div class="page-header queue-head">
   <h1>IT queue</h1>
-  <p class="page-header__sub">{{ tickets|length }} ticket{{ tickets|length|pluralize }}{% if not status %} (closed tickets hidden){% endif %}</p>
+  <p class="page-header__sub">{{ tickets|length }} ticket{{ tickets|length|pluralize }}{% if overdue %} past their due time, most overdue first{% elif not status %} (closed tickets hidden){% endif %}</p>
 </div>
 
 <nav class="status-tabs" aria-label="Filter by status">
   <ul>
     {# Switching tab keeps the priority, assignee and search filters #}
-    <li><a href="?{% if priority %}priority={{ priority }}&amp;{% endif %}{% if show %}show={{ show }}&amp;{% endif %}{% if query %}q={{ query|urlencode }}{% endif %}"{% if not status %} aria-current="page"{% endif %}>Active</a></li>
+    <li><a href="?{% if priority %}priority={{ priority }}&amp;{% endif %}{% if show %}show={{ show }}&amp;{% endif %}{% if query %}q={{ query|urlencode }}{% endif %}"{% if not status and not overdue %} aria-current="page"{% endif %}>Active</a></li>
+    {% if overdue_count is not None %}
+    <li><a class="status-tabs__overdue" href="?overdue=1{% if priority %}&amp;priority={{ priority }}{% endif %}{% if show %}&amp;show={{ show }}{% endif %}{% if query %}&amp;q={{ query|urlencode }}{% endif %}"{% if overdue %} aria-current="page"{% endif %}>Overdue <span class="count">{{ overdue_count }}</span></a></li>
+    {% endif %}
     {% for tab in status_tabs %}
     <li><a href="?status={{ tab.value }}{% if priority %}&amp;priority={{ priority }}{% endif %}{% if show %}&amp;show={{ show }}{% endif %}{% if query %}&amp;q={{ query|urlencode }}{% endif %}"{% if status == tab.value %} aria-current="page"{% endif %}>{{ tab.label }} <span class="count">{{ tab.count }}</span></a></li>
     {% endfor %}
@@ -50,6 +58,7 @@ Styles: "IT queue" in section 12 of static/css/mafori.css.
 
 <form method="get" class="filters" aria-label="Filter the queue">
   {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+  {% if overdue %}<input type="hidden" name="overdue" value="1">{% endif %}
   {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
   <div class="filters__field">
     <label for="filter-priority">Priority</label>
@@ -100,7 +109,8 @@ Styles: "IT queue" in section 12 of static/css/mafori.css.
     <tbody>
       {% for ticket in tickets %}
       <tr{% if ticket.priority == "CRITICAL" %} class="queue-row--critical"{% endif %}>
-        <td data-label="Ticket"><a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a></td>
+        <td data-label="Ticket"><a class="ticket-ref" href="{% url 'tickets:ticket_detail' ticket.pk %}">{{ ticket.reference }}</a>{% if ticket.is_overdue %}
+          <span class="flag-overdue">Overdue<span class="visually-hidden">, was due {{ ticket.due_at|date:'j M, H:i' }}</span></span>{% endif %}</td>
         <td data-label="Subject" class="table__subject">{{ ticket.subject }}</td>
         <td data-label="Requester">{{ ticket.requester.get_full_name|default:ticket.requester.email }}</td>
         <td data-label="Category">{{ ticket.category.name }}</td>

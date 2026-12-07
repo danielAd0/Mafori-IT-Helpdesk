@@ -11,6 +11,15 @@ or an email for assignments, so they go through _value_label.html.
 Milestone 5 (Jack) added three includes, marked below: reopen button (requester only),
 comment form, and the IT actions panel (IT staff only). Extra context for them:
 can_comment, can_reopen, and for IT staff: agents, next_statuses, priority_choices.
+attachments (to agree with Jack) TicketAttachment.objects.visible_to(user).filter(ticket=ticket),
+oldest first, with uploaded_by and comment pre-loaded. visible_to() keeps files on
+internal notes away from employees. Each file links to tickets:attachment_download
+(Jack's view, which checks visible_to() again and returns the file; there is no public
+media address). The "Files" section only appears when there are files.
+History rows with no changed_by were made by the system (close_stale_resolved, Dan),
+so they show as "System".
+Response times (Dan): IT staff see "Due by" (ticket.due_at) and a red Overdue flag
+(ticket.is_overdue). Employees don't, so they aren't given a deadline IT may move.
 Every user-typed value is auto-escaped. Never add |safe here.
 {% endcomment %}
 {% block title %}{{ ticket.reference }}: {{ ticket.subject }}{% endblock %}
@@ -33,6 +42,7 @@ Every user-typed value is auto-escaped. Never add |safe here.
   <p class="ticket-head__badges">
     {% include "partials/_badges.html" with kind="status" value=ticket.status label=ticket.get_status_display %}
     {% include "partials/_badges.html" with kind="priority" value=ticket.priority label=ticket.get_priority_display %}
+    {% if user.is_it_staff and ticket.is_overdue %}<span class="flag-overdue">Overdue</span>{% endif %}
   </p>
 </div>
 
@@ -57,6 +67,27 @@ Every user-typed value is auto-escaped. Never add |safe here.
       <h2 id="description-heading">Description</h2>
       <div class="prose">{{ ticket.description|linebreaks }}</div>
     </section>
+
+    {% if attachments %}
+    <section class="card" aria-labelledby="files-heading">
+      <h2 id="files-heading">Files <span class="count">{{ attachments|length }}</span></h2>
+      <ul class="file-list">
+        {% for file in attachments %}
+        {% url 'tickets:attachment_download' file.pk as download_url %}
+        <li class="file-list__item">
+          <svg class="file-list__icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          <div class="file-list__body">
+            {% if download_url %}<a class="file-list__name" href="{{ download_url }}">{{ file.original_name }}<span class="visually-hidden"> (download, {{ file.size|filesizeformat }})</span></a>{% else %}<span class="file-list__name">{{ file.original_name }}</span>{% endif %}
+            <span class="file-list__meta">
+              <span aria-hidden="true">{{ file.size|filesizeformat }} · </span>{{ file.uploaded_by.get_full_name|default:file.uploaded_by.email }} · <time datetime="{{ file.created_at|date:'c' }}">{{ file.created_at|date:"j M Y, H:i" }}</time>
+              {% if file.comment_id %} · on a {% if file.comment.is_internal %}<span class="comment__tag">internal note</span>{% else %}comment{% endif %}{% else %} · with the ticket{% endif %}
+            </span>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
 
     <section aria-labelledby="comments-heading" class="section">
       <h2 id="comments-heading">Comments{% if comments %} <span class="count">{{ comments|length }}</span>{% endif %}
@@ -94,11 +125,13 @@ Every user-typed value is auto-escaped. Never add |safe here.
         <li
           class="history__item{% if change.field == 'STATUS' and change.new_value == 'RESOLVED' %} history__item--resolved{% endif %}">
           <span class="history__what">
-            <span class="history__who">{{ change.changed_by.get_full_name|default:change.changed_by.email }}</span>
+            {% if change.changed_by_id %}<span class="history__who">{{ change.changed_by.get_full_name|default:change.changed_by.email }}</span>{% else %}<span class="history__who history__who--system">System</span>{% endif %}
             {% if change.field == "ASSIGNED_TO" %}
             {% if change.old_value and change.new_value %}reassigned the ticket from <strong>{{ change.old_value }}</strong> to <strong>{{ change.new_value }}</strong>
             {% elif change.new_value %}assigned the ticket to <strong>{{ change.new_value }}</strong>
             {% else %}removed <strong>{{ change.old_value }}</strong> from the ticket{% endif %}
+            {% elif change.field == "STATUS" and change.new_value == "CLOSED" and not change.changed_by_id %}
+            closed the ticket automatically: it stayed <strong>Resolved</strong> without being reopened
             {% elif change.field == "STATUS" and change.old_value == "RESOLVED" and change.new_value == "IN_PROGRESS" and change.changed_by_id == ticket.requester_id %}
             reopened the ticket: <strong>Resolved</strong> to <strong>In progress</strong>
             {% else %}
@@ -138,6 +171,10 @@ Every user-typed value is auto-escaped. Never add |safe here.
           <dt>Last updated</dt>
           <dd><time datetime="{{ ticket.updated_at|date:'c' }}">{{ ticket.updated_at|date:"j M Y, H:i" }}</time></dd>
         </div>
+        {% if user.is_it_staff and ticket.due_at and ticket.status != "RESOLVED" and ticket.status != "CLOSED" %}<div>
+          <dt>Due by</dt>
+          <dd><time datetime="{{ ticket.due_at|date:'c' }}">{{ ticket.due_at|date:"j M Y, H:i" }}</time>{% if ticket.is_overdue %} <span class="flag-overdue">Overdue</span>{% elif ticket.status == "ON_HOLD" %} <span class="text-muted">(not counted as overdue while on hold)</span>{% endif %}</dd>
+        </div>{% endif %}
         {% if ticket.resolved_at %}<div>
           <dt>Resolved on</dt>
           <dd>{{ ticket.resolved_at|date:"j M Y, H:i" }}</dd>
