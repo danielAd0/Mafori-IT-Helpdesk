@@ -159,6 +159,21 @@ class User(AbstractUser):
 
         return TOTPDevice.objects.filter(user=self, confirmed=True).exists()
 
+    def reset_two_factor(self):
+        """
+        Remove this person's authenticator app and backup codes (for a lost phone).
+        Their current session stops counting as verified straight away, and an admin is
+        sent back to setup at their next page. Returns how many devices were removed.
+        """
+        from django_otp.plugins.otp_static.models import StaticDevice
+        from django_otp.plugins.otp_totp.models import TOTPDevice
+
+        apps = TOTPDevice.objects.filter(user=self).count()
+        backup = StaticDevice.objects.filter(user=self).count()
+        TOTPDevice.objects.filter(user=self).delete()
+        StaticDevice.objects.filter(user=self).delete()  # deletes their backup codes with it
+        return apps + backup
+
     def wants_own_ticket_emails(self):
         """True if this person should get emails about tickets they logged (anyone active)."""
         return self.is_active and self.notify_own_tickets and bool(self.email)

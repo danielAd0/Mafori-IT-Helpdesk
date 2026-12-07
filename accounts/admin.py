@@ -5,11 +5,15 @@ Creating a user here gives them a temporary password, and they must choose
 their own at first login (must_change_password is switched on automatically).
 """
 
-from django.contrib import admin
+import logging
+
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm, UserChangeForm
 
 from .models import Department, LoginEvent, PendingSignup, User
+
+logger = logging.getLogger(__name__)
 
 
 class UserCreateForm(AdminUserCreationForm):
@@ -82,12 +86,35 @@ class UserAdmin(BaseUserAdmin):
         ),
     )
     readonly_fields = ("last_login", "date_joined")
-    actions = ["unlock_accounts"]
+    actions = ["unlock_accounts", "reset_two_factor"]
 
     @admin.action(description="Unlock selected accounts (reset failed logins to 0)")
     def unlock_accounts(self, request, queryset):
         count = queryset.update(failed_logins=0)
         self.message_user(request, f"Unlocked {count} account(s).")
+
+    @admin.action(description="Reset two-factor login (lost phone): they set it up again at next login")
+    def reset_two_factor(self, request, queryset):
+        # Not your own: you'd lose access mid-session, and it stops one admin quietly
+        # removing their own protection. Another admin, or the reset_two_factor command, does that.
+        others = queryset.exclude(pk=request.user.pk)
+        if others.count() < queryset.count():
+            self.message_user(
+                request, "You can't reset your own two-factor login. Ask another admin.", level=messages.WARNING
+            )
+        names = []
+        for person in others:
+            if person.reset_two_factor():
+                names.append(person.email)
+                logger.warning("Two-factor login reset for user id %s by user id %s", person.pk, request.user.pk)
+                self.log_change(request, person, "Reset two-factor login (devices and backup codes removed).")
+        if names:
+            self.message_user(
+                request,
+                f"Two-factor login reset for {', '.join(names)}. They'll set it up again at their next login.",
+            )
+        elif others.exists():
+            self.message_user(request, "None of them had two-factor login set up.", level=messages.WARNING)
 
     def save_model(self, request, obj, form, change):
         if not change:
