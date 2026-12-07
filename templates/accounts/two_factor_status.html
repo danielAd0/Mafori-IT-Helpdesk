@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% comment %}
+Two-factor status page (owner: Sifiso). View: accounts.views.two_factor_setup_view (Jack), shown once two-factor is on.
+
+Context from Jack's view:
+unused_backup_codes how many backup codes this person still has
+{% endcomment %}
+
+{% block title %}Two-factor login{% endblock %}
+{% block body_class %} class="auth-page"{% endblock %}
+
+{% block body %}
+<div class="auth">
+  {% include "partials/_auth_brand.html" %}
+
+  <main id="main" class="auth__panel" tabindex="-1">
+    <div class="auth__form-wrap">
+      <h1 class="auth__title">Two-factor login is on</h1>
+      <p class="auth__intro">You have {{ unused_backup_codes }} unused backup code{{ unused_backup_codes|pluralize }}.</p>
+
+      {% include "partials/_messages.html" %}
+
+      <form method="post" action="{% url 'accounts:two_factor_backup_codes' %}" class="auth__form">
+        {% csrf_token %}
+        <p>Running low, or lost your list? Make a new set. The old codes stop working.</p>
+        <button type="submit" class="btn auth__submit">Make new backup codes</button>
+      </form>
+
+      <p class="auth__help"><a href="{% url 'tickets:dashboard' %}">Back to the dashboard</a></p>
+    </div>
+  </main>
+</div>
+{% endblock body %}

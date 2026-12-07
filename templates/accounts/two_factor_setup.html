@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% comment %}
+Two-factor setup page (owner: Sifiso). View: accounts.views.two_factor_setup_view (Jack).
+
+Context from Jack's view:
+form accounts.forms.SetupCodeForm, field "code"
+qr_svg the QR code, already safe SVG markup (show it as it is)
+manual_key the same secret as groups of letters and digits, for typing into an app by hand
+required True for admins (they can't skip this), False for everyone else (optional)
+{% endcomment %}
+
+{% block title %}Set up two-factor login{% endblock %}
+{% block body_class %} class="auth-page"{% endblock %}
+
+{% block body %}
+<div class="auth">
+  {% include "partials/_auth_brand.html" %}
+
+  <main id="main" class="auth__panel" tabindex="-1">
+    <div class="auth__form-wrap">
+      <h1 class="auth__title">Set up two-factor login</h1>
+      {% if required %}
+      <p class="auth__intro">Admin accounts must use two-factor login. It takes a minute.</p>
+      {% else %}
+      <p class="auth__intro">Add a second step to signing in. It's optional, and it keeps your account safe if your password leaks.</p>
+      {% endif %}
+
+      {% include "partials/_messages.html" %}
+
+      <ol>
+        <li>Install an authenticator app on your phone (for example Google Authenticator or Microsoft Authenticator).</li>
+        <li>Scan this code with the app.
+          <div class="qr-code">{{ qr_svg }}</div>
+          Can't scan? Type this key into the app instead: <code class="qr-key">{{ manual_key }}</code>
+        </li>
+        <li>Enter the 6-digit code the app shows.</li>
+      </ol>
+
+      <form method="post" class="auth__form" novalidate>
+        {% csrf_token %}
+
+        <div class="auth-field">
+          <label for="{{ form.code.id_for_label }}">6-digit code</label>
+          <div class="auth-field__box">
+            <input type="text" class="auth-code" name="{{ form.code.html_name }}" id="{{ form.code.id_for_label }}"
+              value="" maxlength="12" autocomplete="one-time-code" inputmode="numeric" spellcheck="false"
+              placeholder="000000" required autofocus
+              {% if form.code.errors %}aria-invalid="true" aria-describedby="code-error" {% endif %}>
+          </div>
+          {% if form.code.errors %}<p class="auth-field__error" id="code-error">{{ form.code.errors.0 }}</p>{% endif %}
+        </div>
+
+        <button type="submit" class="btn auth__submit">Turn on two-factor login</button>
+      </form>
+
+      {% if not required %}
+      <p class="auth__help"><a href="{% url 'tickets:dashboard' %}">Not now</a></p>
+      {% else %}
+      <form method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn auth__submit">Sign out</button>
+      </form>
+      {% endif %}
+    </div>
+  </main>
+</div>
+{% endblock body %}

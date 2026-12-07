@@ -1,3 +1,5 @@
+import re
+
 from django import forms
 from django.conf import settings
 from django.contrib.auth.forms import PasswordChangeForm
@@ -108,4 +110,47 @@ class VerifyCodeForm(forms.Form):
         code = "".join(self.cleaned_data["code"].split())  # "123 456" counts
         if len(code) != 6 or not code.isdigit():
             raise ValidationError("Enter the 6-digit code from your email.", code="format")
+        return code
+
+
+class TwoFactorCodeForm(forms.Form):
+    """An authenticator code (6 digits) or a backup code (8 letters and digits).
+
+    Spaces and dashes are ignored and letters are lower-cased. A code of the wrong shape is
+    rejected here, so it never counts as a failed try against the throttling.
+    """
+
+    code = forms.CharField(
+        label="Code",
+        max_length=24,
+        widget=forms.TextInput(
+            attrs={"autofocus": True, "autocomplete": "one-time-code", "spellcheck": "false"},
+        ),
+    )
+
+    def clean_code(self):
+        code = "".join(ch for ch in self.cleaned_data["code"] if ch not in " -").lower()
+        if re.fullmatch(r"\d{6}", code) or re.fullmatch(r"[a-z2-7]{8}", code):
+            return code
+        raise ValidationError(
+            "Enter the 6-digit code from your authenticator app, or one of your backup codes.",
+            code="format",
+        )
+
+
+class SetupCodeForm(forms.Form):
+    """The first 6-digit code from the authenticator app, to prove it was set up properly."""
+
+    code = forms.CharField(
+        label="6-digit code",
+        max_length=12,
+        widget=forms.TextInput(
+            attrs={"autofocus": True, "autocomplete": "one-time-code", "inputmode": "numeric"},
+        ),
+    )
+
+    def clean_code(self):
+        code = "".join(self.cleaned_data["code"].split())
+        if len(code) != 6 or not code.isdigit():
+            raise ValidationError("Enter the 6-digit code shown in your authenticator app.", code="format")
         return code

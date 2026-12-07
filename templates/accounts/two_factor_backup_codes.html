@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% comment %}
+Backup codes page (owner: Sifiso). View: accounts.views.two_factor_setup_view (first time) and
+accounts.views.two_factor_backup_codes_view (new set), both Jack.
+
+Context from Jack's view:
+codes the 10 backup codes (list of strings). They are shown ONCE, here, and never again.
+first_time True right after two-factor was turned on; False when a new set was made
+{% endcomment %}
+
+{% block title %}Your backup codes{% endblock %}
+{% block body_class %} class="auth-page"{% endblock %}
+
+{% block body %}
+<div class="auth">
+  {% include "partials/_auth_brand.html" %}
+
+  <main id="main" class="auth__panel" tabindex="-1">
+    <div class="auth__form-wrap">
+      <h1 class="auth__title">{% if first_time %}Two-factor login is on{% else %}Your new backup codes{% endif %}</h1>
+      <p class="auth__intro">Save these backup codes somewhere safe, such as a password manager. Each one works once,
+        if you lose your phone. <strong>They won't be shown again.</strong>
+        {% if not first_time %}Your old codes no longer work.{% endif %}</p>
+
+      <ul class="backup-codes">
+        {% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
+      </ul>
+
+      <a class="btn auth__submit" href="{% url 'tickets:dashboard' %}">I've saved them, continue</a>
+    </div>
+  </main>
+</div>
+{% endblock body %}
