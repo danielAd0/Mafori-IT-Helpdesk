@@ -4,6 +4,7 @@ from . import views
 
 app_name = "tickets"
 
+
 urlpatterns = [
     path("", views.my_tickets, name="my_tickets"),
     path("dashboard/", views.dashboard, name="dashboard"),
@@ -17,4 +18,5 @@ urlpatterns = [
     path("<int:pk>/category/", views.ticket_category, name="ticket_category"),
     path("<int:pk>/comment/", views.ticket_comment, name="ticket_comment"),
     path("<int:pk>/reopen/", views.ticket_reopen, name="ticket_reopen"),
+    path("attachments/<int:pk>/", views.attachment_download, name="attachment_download"),
 ]

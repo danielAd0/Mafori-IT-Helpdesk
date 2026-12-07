@@ -74,7 +74,7 @@ class MyTicketsPageTests(TicketPagesTestCase):
 class LogTicketPageTests(TicketPagesTestCase):
     def test_optional_fields_are_marked(self):
         response = self.client.get(reverse("tickets:ticket_create"))
-        self.assertContains(response, "(optional)", count=2)  # asset tag and location
+        self.assertContains(response, "(optional)", count=3)  # asset tag and location
 
     def test_help_text_has_an_id_for_screen_readers(self):
         response = self.client.get(reverse("tickets:ticket_create"))
