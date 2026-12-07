@@ -182,12 +182,20 @@ def attachment_download(request, pk):
     )
 
 
+def _other_agents(viewer):
+    """The other active IT people (agents and admins) the queue can be narrowed to, ordered by name."""
+    people = [person for person in it_staff_users() if person.is_active and person.pk != viewer.pk]
+    people.sort(key=lambda person: (person.get_full_name() or person.email).lower())
+    return people
+
+
 @it_staff_required
 @require_GET
 def queue(request):
     """The IT queue: active tickets, most urgent first, with simple filters. IT staff only.
 
     Filters come from the address (?status=OPEN&priority=HIGH&show=mine&q=printer&overdue=1).
+    "show" is "mine", "unassigned", "agent-<pk>" (one other IT person's tickets) or empty for everyone's.
     Anything that isn't a real value is ignored, so a tampered address can't break the page.
     With overdue=1 only tickets past their due time that IT still has to act on are shown, oldest due first.
     """
@@ -200,7 +208,17 @@ def queue(request):
         status = ""
     if priority not in Ticket.Priority.values:
         priority = ""
-    if show not in ("mine", "unassigned"):
+
+    other_agents = _other_agents(request.user)
+    agent = None
+    if show == "mine":
+        agent = request.user
+    elif show.startswith("agent-"):
+        # Only an agent the menu offers counts; any other number or text is ignored.
+        agent = next((person for person in other_agents if f"agent-{person.pk}" == show), None)
+        if agent is None:
+            show = ""
+    elif show != "unassigned":
         show = ""
 
     visible = Ticket.objects.visible_to(request.user)
@@ -208,7 +226,7 @@ def queue(request):
         visible.queue(
             status=status,
             priority=priority,
-            agent=request.user if show == "mine" else None,
+            agent=agent,
             unassigned_only=show == "unassigned",
         )
         .search(query)
@@ -238,6 +256,9 @@ def queue(request):
         "overdue": overdue,
         "overdue_count": visible.overdue().count(),
         "priority_choices": Ticket.Priority.choices,
+        "agent_options": [
+            {"value": f"agent-{person.pk}", "label": person.get_full_name() or person.email} for person in other_agents
+        ],
     }
     return render(request, "tickets/queue.html", context)
 
