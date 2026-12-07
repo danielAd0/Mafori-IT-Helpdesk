@@ -898,6 +898,194 @@ a:hover {
   color: #7a7a7a;
 }
 
+/* ---------- Two-factor pages (templates/accounts/two_factor_*.html) ---------- */
+
+/* Quieter second button on the dark panel (Sign out, Copy codes, new codes when not urgent) */
+.auth__secondary {
+  justify-content: center;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.85rem 1rem;
+  font-size: 1.05rem;
+  color: #fff;
+  background: transparent;
+  border: 1px solid #8a8a8a;
+  border-radius: 8px;
+}
+
+.auth__secondary:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #fff;
+}
+
+.auth__alt {
+  margin-top: 0.75rem;
+}
+
+/* Numbered setup steps */
+.setup-steps {
+  counter-reset: setup;
+  list-style: none;
+  margin: 0 0 2rem;
+  padding: 0;
+}
+
+.setup-steps>li {
+  counter-increment: setup;
+  position: relative;
+  padding: 0 0 1.25rem 2.75rem;
+  color: var(--auth-muted-dark);
+}
+
+.setup-steps>li strong {
+  color: #fff;
+}
+
+.setup-steps>li::before {
+  content: counter(setup);
+  position: absolute;
+  left: 0;
+  top: -0.1rem;
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  font-weight: 700;
+  color: #1a1a1a;
+  background: var(--auth-orange);
+  border-radius: 50%;
+}
+
+.setup-steps__alt {
+  margin: 0.75rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+/* The QR code is black on transparent: it needs a white card and a wide quiet margin
+   around it, or phone cameras can't read it on the dark panel. */
+.qr-code {
+  width: min(15rem, 100%);
+  margin: 0.9rem 0 0;
+  padding: 0.9rem;
+  line-height: 0;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.qr-code svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.qr-key {
+  display: inline-block;
+  padding: 0.45rem 0.7rem;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
+  word-spacing: 0.2em;
+  color: #fff;
+  background: var(--auth-input);
+  border: 1px solid #5a5a5a;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* The 10 backup codes, two columns */
+.backup-codes__warning {
+  margin-bottom: 1.25rem;
+}
+
+.backup-codes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  list-style: none;
+  background: var(--auth-input);
+  border: 1px solid #5a5a5a;
+  border-radius: 8px;
+}
+
+.backup-codes code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 1.15rem;
+  letter-spacing: 0.1em;
+  color: #fff;
+  background: none;
+  padding: 0;
+}
+
+.backup-codes__tools {
+  margin-bottom: 0.5rem;
+}
+
+.backup-codes__copied {
+  display: block;
+  min-height: 1.4em;
+  margin-top: 0.4rem;
+  font-size: 0.95rem;
+  color: #c9f0d6;
+}
+
+@media (max-width: 22rem) {
+  .backup-codes {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Status page: how many backup codes are left */
+.tf-status {
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--auth-input);
+  border: 1px solid #5a5a5a;
+  border-radius: 8px;
+}
+
+.tf-status__count {
+  margin: 0;
+  font-size: 1.1rem;
+  color: #fff;
+}
+
+.tf-status__number {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-right: 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tf-status__count--low .tf-status__number {
+  color: #ffb066;
+}
+
+.tf-status__note {
+  margin: 0.3rem 0 0;
+  color: var(--auth-muted-dark);
+}
+
+/* Printing the backup codes page: just the codes, black on white */
+@media print {
+
+  .auth__brand,
+  .backup-codes__tools,
+  .auth__panel .btn {
+    display: none !important;
+  }
+
+  .auth__panel,
+  .backup-codes,
+  .backup-codes code {
+    color: #000 !important;
+    background: #fff !important;
+  }
+}
+
 .auth-field__error {
   color: #ffb4ab;
   margin: 0.5rem 0 0;
