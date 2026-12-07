@@ -119,3 +119,16 @@ class ResetCommandTests(TestCase):
     def test_unknown_email(self):
         with self.assertRaises(CommandError):
             call_command("reset_two_factor", "nobody@maforigroup.co.za", "--yes")
+class DeviceAdminPagesTests(TestCase):
+    def test_device_pages_are_gone_from_the_admin(self):
+        from django.contrib.admin.sites import site
+
+        self.assertFalse(site.is_registered(TOTPDevice))
+        self.assertFalse(site.is_registered(StaticDevice))
+        admin = User.objects.create_user("admin@maforigroup.co.za", "x", role=User.Role.ADMIN)
+        self.client.force_login(admin)
+        index = self.client.get(reverse("admin:index"))
+        self.assertNotContains(index, "TOTP devices")
+        self.assertNotContains(index, "Static devices")
+        self.assertEqual(self.client.get("/admin/otp_totp/totpdevice/").status_code, 404)
+        self.assertEqual(self.client.get("/admin/otp_static/staticdevice/").status_code, 404)
