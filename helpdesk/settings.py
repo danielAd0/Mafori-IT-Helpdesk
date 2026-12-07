@@ -8,7 +8,6 @@ the host's dashboard.
 """
 
 import os
-import sys
 from pathlib import Path
 
 import dj_database_url
@@ -171,9 +170,11 @@ AUTH_PASSWORD_VALIDATORS = [
 OTP_TOTP_ISSUER = "Mafori IT Helpdesk"
 
 # Admins must use two-factor login; everyone else may turn it on (accounts/two_factor.py).
-# It is switched off only while the tests run, so the many tests that log in as an admin
-# don't all get sent to the setup page. The two-factor tests switch it back on themselves.
-TWO_FACTOR_ENFORCED = "test" not in sys.argv
+# It is ON unless someone deliberately sets TWO_FACTOR_ENFORCED=False in the environment.
+# The tests turn it off themselves through TEST_RUNNER (helpdesk/test_runner.py), which only
+# Django's test command uses; the two-factor tests switch it back on with override_settings.
+TWO_FACTOR_ENFORCED = env_bool("TWO_FACTOR_ENFORCED", True)
+TEST_RUNNER = "helpdesk.test_runner.TestRunner"
 
 # ---------------------------------------------------------------------------
 # Sessions (Jack)
