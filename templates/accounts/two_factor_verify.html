@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% comment %}
+Two-factor code page (owner: Sifiso). View: accounts.views.two_factor_verify_view (Jack).
+
+Context from Jack's view:
+form accounts.forms.TwoFactorCodeForm, field "code" (an authenticator code or a backup code)
+next where to go afterwards ("" if nothing)
+
+- The code is never put back into the box after a wrong try.
+{% endcomment %}
+
+{% block title %}Two-factor code{% endblock %}
+{% block body_class %} class="auth-page"{% endblock %}
+
+{% block body %}
+<div class="auth">
+  {% include "partials/_auth_brand.html" %}
+
+  <main id="main" class="auth__panel" tabindex="-1">
+    <div class="auth__form-wrap">
+      <h1 class="auth__title">Two-factor code</h1>
+      <p class="auth__intro">Open your authenticator app and enter the 6-digit code for the Mafori IT Helpdesk.
+        Lost your phone? Use one of your backup codes instead.</p>
+
+      {% include "partials/_messages.html" %}
+
+      <form method="post" class="auth__form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+
+        <div class="auth-field">
+          <label for="{{ form.code.id_for_label }}">Code</label>
+          <div class="auth-field__box">
+            <input type="text" class="auth-code" name="{{ form.code.html_name }}" id="{{ form.code.id_for_label }}"
+              value="" maxlength="24" autocomplete="one-time-code" spellcheck="false" required autofocus
+              {% if form.code.errors %}aria-invalid="true" aria-describedby="code-error" {% endif %}>
+          </div>
+          {% if form.code.errors %}<p class="auth-field__error" id="code-error">{{ form.code.errors.0 }}</p>{% endif %}
+        </div>
+
+        <button type="submit" class="btn auth__submit">Confirm and continue</button>
+      </form>
+
+      <form method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn auth__submit">Sign out</button>
+      </form>
+    </div>
+  </main>
+</div>
+{% endblock body %}
