@@ -7,6 +7,10 @@ form accounts.forms.SetupCodeForm, field "code"
 qr_svg the QR code, already safe SVG markup (show it as it is)
 manual_key the same secret as groups of letters and digits, for typing into an app by hand
 required True for admins (they can't skip this), False for everyone else (optional)
+
+- The QR code sits on a white card with a wide margin: it is black on transparent, and
+  authenticator apps can't read it on the dark panel.
+- The typed key is shown in groups of four, in a monospace font, and can be selected whole.
 {% endcomment %}
 
 {% block title %}Set up two-factor login{% endblock %}
@@ -27,13 +31,19 @@ required True for admins (they can't skip this), False for everyone else (option
 
       {% include "partials/_messages.html" %}
 
-      <ol>
-        <li>Install an authenticator app on your phone (for example Google Authenticator or Microsoft Authenticator).</li>
-        <li>Scan this code with the app.
-          <div class="qr-code">{{ qr_svg }}</div>
-          Can't scan? Type this key into the app instead: <code class="qr-key">{{ manual_key }}</code>
+      <ol class="setup-steps">
+        <li>
+          <strong>Install an authenticator app</strong> on your phone, such as Microsoft Authenticator or Google Authenticator.
         </li>
-        <li>Enter the 6-digit code the app shows.</li>
+        <li>
+          <strong>Scan this code</strong> with the app.
+          <div class="qr-code" role="img" aria-label="QR code for your authenticator app. If you can't scan it, use the key below.">{{ qr_svg }}</div>
+          <p class="setup-steps__alt">Can't scan it? Choose "enter a setup key" in the app and type:</p>
+          <code class="qr-key">{{ manual_key }}</code>
+        </li>
+        <li>
+          <strong>Type the 6-digit code</strong> the app now shows for Mafori IT Helpdesk.
+        </li>
       </ol>
 
       <form method="post" class="auth__form" novalidate>
@@ -54,11 +64,11 @@ required True for admins (they can't skip this), False for everyone else (option
       </form>
 
       {% if not required %}
-      <p class="auth__help"><a href="{% url 'tickets:dashboard' %}">Not now</a></p>
+      <p class="auth__help"><a href="{% url 'tickets:dashboard' %}">Not now, back to the dashboard</a></p>
       {% else %}
-      <form method="post" action="{% url 'accounts:logout' %}">
+      <form method="post" action="{% url 'accounts:logout' %}" class="auth__alt">
         {% csrf_token %}
-        <button type="submit" class="btn auth__submit">Sign out</button>
+        <button type="submit" class="btn auth__secondary">Sign out</button>
       </form>
       {% endif %}
     </div>

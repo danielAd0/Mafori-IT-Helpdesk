@@ -4,6 +4,9 @@ Two-factor status page (owner: Sifiso). View: accounts.views.two_factor_setup_vi
 
 Context from Jack's view:
 unused_backup_codes how many backup codes this person still has
+
+- With 3 or fewer codes left the count turns into a warning, because running out while
+  the phone is lost means asking IT for a reset.
 {% endcomment %}
 
 {% block title %}Two-factor login{% endblock %}
@@ -16,14 +19,27 @@ unused_backup_codes how many backup codes this person still has
   <main id="main" class="auth__panel" tabindex="-1">
     <div class="auth__form-wrap">
       <h1 class="auth__title">Two-factor login is on</h1>
-      <p class="auth__intro">You have {{ unused_backup_codes }} unused backup code{{ unused_backup_codes|pluralize }}.</p>
+      <p class="auth__intro">Each time you sign in, you'll be asked for the 6-digit code from your authenticator app.</p>
 
       {% include "partials/_messages.html" %}
 
+      <div class="tf-status">
+        <p class="tf-status__count{% if unused_backup_codes <= 3 %} tf-status__count--low{% endif %}">
+          <span class="tf-status__number">{{ unused_backup_codes }}</span>
+          unused backup code{{ unused_backup_codes|pluralize }}
+        </p>
+        {% if unused_backup_codes == 0 %}
+        <p class="tf-status__note">You have none left. Make a new set now, in case you lose your phone.</p>
+        {% elif unused_backup_codes <= 3 %}
+        <p class="tf-status__note">You're running low. Make a new set before you run out.</p>
+        {% else %}
+        <p class="tf-status__note">Running low, or lost your list? Make a new set. The old codes stop working.</p>
+        {% endif %}
+      </div>
+
       <form method="post" action="{% url 'accounts:two_factor_backup_codes' %}" class="auth__form">
         {% csrf_token %}
-        <p>Running low, or lost your list? Make a new set. The old codes stop working.</p>
-        <button type="submit" class="btn auth__submit">Make new backup codes</button>
+        <button type="submit" class="btn {% if unused_backup_codes <= 3 %}auth__submit{% else %}auth__secondary{% endif %}">Make new backup codes</button>
       </form>
 
       <p class="auth__help"><a href="{% url 'tickets:dashboard' %}">Back to the dashboard</a></p>

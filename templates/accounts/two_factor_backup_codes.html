@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% comment %}
 Backup codes page (owner: Sifiso). View: accounts.views.two_factor_setup_view (first time) and
 accounts.views.two_factor_backup_codes_view (new set), both Jack.
@@ -6,6 +7,10 @@ accounts.views.two_factor_backup_codes_view (new set), both Jack.
 Context from Jack's view:
 codes the 10 backup codes (list of strings). They are shown ONCE, here, and never again.
 first_time True right after two-factor was turned on; False when a new set was made
+
+- The codes are in a two-column grid in a monospace font, so they're easy to copy by hand.
+- "Copy codes" (static/js/copy-codes.js) copies them as one code per line. It stays hidden
+  without JavaScript, and says "Copied" for screen readers through the live region.
 {% endcomment %}
 
 {% block title %}Your backup codes{% endblock %}
@@ -18,16 +23,27 @@ first_time True right after two-factor was turned on; False when a new set was m
   <main id="main" class="auth__panel" tabindex="-1">
     <div class="auth__form-wrap">
       <h1 class="auth__title">{% if first_time %}Two-factor login is on{% else %}Your new backup codes{% endif %}</h1>
-      <p class="auth__intro">Save these backup codes somewhere safe, such as a password manager. Each one works once,
-        if you lose your phone. <strong>They won't be shown again.</strong>
-        {% if not first_time %}Your old codes no longer work.{% endif %}</p>
+      <p class="auth__intro">If you ever lose your phone, sign in with one of these codes instead. Each one works once.{% if not first_time %} Your old codes no longer work.{% endif %}</p>
 
-      <ul class="backup-codes">
+      <div class="alert alert--warning backup-codes__warning" role="note">
+        <strong>Save them now.</strong> They won't be shown again. A password manager is the best place; a printed copy kept somewhere safe also works.
+      </div>
+
+      <ul class="backup-codes" id="backup-codes" aria-label="Your {{ codes|length }} backup codes">
         {% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
       </ul>
+
+      <div class="backup-codes__tools">
+        <button type="button" class="btn auth__secondary" data-copy-codes="backup-codes" hidden>Copy codes</button>
+        <span class="backup-codes__copied" role="status" aria-live="polite"></span>
+      </div>
 
       <a class="btn auth__submit" href="{% url 'tickets:dashboard' %}">I've saved them, continue</a>
     </div>
   </main>
 </div>
 {% endblock body %}
+
+{% block scripts %}
+  <script src="{% static 'js/copy-codes.js' %}" defer></script>
+{% endblock %}

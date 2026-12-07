@@ -7,6 +7,8 @@ form accounts.forms.TwoFactorCodeForm, field "code" (an authenticator code or a 
 next where to go afterwards ("" if nothing)
 
 - The code is never put back into the box after a wrong try.
+- One box takes both kinds of code, so it isn't numbers-only (backup codes have letters).
+- "Sign out" is a quieter second button: the main action is entering the code.
 {% endcomment %}
 
 {% block title %}Two-factor code{% endblock %}
@@ -19,8 +21,7 @@ next where to go afterwards ("" if nothing)
   <main id="main" class="auth__panel" tabindex="-1">
     <div class="auth__form-wrap">
       <h1 class="auth__title">Two-factor code</h1>
-      <p class="auth__intro">Open your authenticator app and enter the 6-digit code for the Mafori IT Helpdesk.
-        Lost your phone? Use one of your backup codes instead.</p>
+      <p class="auth__intro">Open your authenticator app and enter the 6-digit code it shows for the Mafori IT Helpdesk.</p>
 
       {% include "partials/_messages.html" %}
 
@@ -29,22 +30,26 @@ next where to go afterwards ("" if nothing)
         <input type="hidden" name="next" value="{{ next }}">
 
         <div class="auth-field">
-          <label for="{{ form.code.id_for_label }}">Code</label>
+          <label for="{{ form.code.id_for_label }}">6-digit code or backup code</label>
           <div class="auth-field__box">
             <input type="text" class="auth-code" name="{{ form.code.html_name }}" id="{{ form.code.id_for_label }}"
-              value="" maxlength="24" autocomplete="one-time-code" spellcheck="false" required autofocus
-              {% if form.code.errors %}aria-invalid="true" aria-describedby="code-error" {% endif %}>
+              value="" maxlength="24" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required autofocus
+              aria-describedby="code-help{% if form.code.errors %} code-error{% endif %}"
+              {% if form.code.errors %}aria-invalid="true"{% endif %}>
           </div>
+          <p class="auth-field__rules" id="code-help">Lost your phone? Type one of your backup codes instead. Each one works once.</p>
           {% if form.code.errors %}<p class="auth-field__error" id="code-error">{{ form.code.errors.0 }}</p>{% endif %}
         </div>
 
         <button type="submit" class="btn auth__submit">Confirm and continue</button>
       </form>
 
-      <form method="post" action="{% url 'accounts:logout' %}">
+      <form method="post" action="{% url 'accounts:logout' %}" class="auth__alt">
         {% csrf_token %}
-        <button type="submit" class="btn auth__submit">Sign out</button>
+        <button type="submit" class="btn auth__secondary">Sign out</button>
       </form>
+
+      <p class="auth__help">No phone and no backup codes? Contact the IT team to reset your two-factor login.</p>
     </div>
   </main>
 </div>

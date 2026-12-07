@@ -24,6 +24,7 @@ the menu. Without JavaScript the menu simply stays open.
 {% url 'tickets:queue' as queue_url %}
 {% url 'accounts:logout' as logout_url %}
 {% url 'accounts:change_password' as change_password_url %}
+{% url 'accounts:two_factor_setup' as two_factor_url %}
 {% with current=request.resolver_match.url_name %}
 <aside class="sidebar" id="sidebar">
   <div class="sidebar__top">
@@ -103,6 +104,8 @@ the menu. Without JavaScript the menu simply stays open.
         </summary>
         <div class="user-box__menu">
           {% if change_password_url %}<a href="{{ change_password_url }}">Change password</a>{% endif %}
+          {# IT staff only (admins must have it; agents may). The same address shows the setup page, or the status page once it's on. #}
+          {% if two_factor_url and user.is_it_staff %}<a href="{{ two_factor_url }}">Two-factor login</a>{% endif %}
           {% if logout_url %}
           {# Sign out is a POST button, never a link (security requirement) #}
           <form method="post" action="{{ logout_url }}">
