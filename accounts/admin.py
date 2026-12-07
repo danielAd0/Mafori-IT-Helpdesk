@@ -10,6 +10,8 @@ import logging
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm, UserChangeForm
+from django_otp.plugins.otp_static.models import StaticDevice
+from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .models import Department, LoginEvent, PendingSignup, User
 
@@ -170,3 +172,12 @@ class PendingSignupAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+# django-otp adds admin pages for its devices. Take them away: they show other people's
+# backup codes and authenticator secrets, and let an admin add a device to someone else's
+# account, which would get past that person's two-factor. Admins use "Reset two-factor
+# login" on Users instead; people set up their own devices in the app.
+for model in (TOTPDevice, StaticDevice):
+    if admin.site.is_registered(model):
+        admin.site.unregister(model)
