@@ -93,9 +93,11 @@ class OverdueTests(PagesTestCase):
         response = self.get(self.agent, reverse("tickets:queue"))
         self.assertNotContains(response, 'class="flag-overdue"')
 
-    def test_no_overdue_tab_until_the_view_sends_the_count(self):
+    def test_the_overdue_tab_shows_the_count_from_the_view(self):
+        self.make_overdue(self.ticket())
         response = self.get(self.agent, reverse("tickets:queue"))
-        self.assertNotContains(response, "status-tabs__overdue")
+        self.assertContains(response, "status-tabs__overdue")
+        self.assertContains(response, 'Overdue <span class="count">1</span>')
 
 
 class OverdueTabTemplateTests(SimpleTestCase):
