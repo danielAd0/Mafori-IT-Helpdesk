@@ -119,6 +119,8 @@ class ResetCommandTests(TestCase):
     def test_unknown_email(self):
         with self.assertRaises(CommandError):
             call_command("reset_two_factor", "nobody@maforigroup.co.za", "--yes")
+
+
 class DeviceAdminPagesTests(TestCase):
     def test_device_pages_are_gone_from_the_admin(self):
         from django.contrib.admin.sites import site
