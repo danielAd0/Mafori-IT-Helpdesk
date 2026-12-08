@@ -7,9 +7,11 @@ their own at first login (must_change_password is switched on automatically).
 
 import logging
 
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import AdminPasswordChangeForm, AdminUserCreationForm, UserChangeForm
+from django.core.exceptions import ValidationError
 from django_otp.plugins.otp_static.models import StaticDevice
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
@@ -18,16 +20,36 @@ from .models import Department, LoginEvent, PendingSignup, User
 logger = logging.getLogger(__name__)
 
 
+def check_staff_email(email):
+    """Accounts must use a Mafori Group work address (settings.STAFF_EMAIL_DOMAINS)."""
+    domain = (email or "").strip().lower().rpartition("@")[2]
+    if domain not in settings.STAFF_EMAIL_DOMAINS:
+        allowed = ", ".join(f"@{d}" for d in settings.STAFF_EMAIL_DOMAINS)
+        raise ValidationError(f"Use a Mafori Group work email address ({allowed}).", code="domain")
+
+
 class UserCreateForm(AdminUserCreationForm):
     class Meta(AdminUserCreationForm.Meta):
         model = User
         fields = ("email", "first_name", "last_name", "role", "department", "phone_ext")
+
+    def clean_email(self):
+        email = self.cleaned_data["email"]
+        check_staff_email(email)
+        return email
 
 
 class UserEditForm(UserChangeForm):
     class Meta(UserChangeForm.Meta):
         model = User
         fields = "__all__"
+
+    def clean_email(self):
+        email = self.cleaned_data["email"]
+        # Only check when the address changes, so older accounts can still be edited
+        if "email" in self.changed_data:
+            check_staff_email(email)
+        return email
 
 
 class PasswordResetByAdminForm(AdminPasswordChangeForm):

@@ -194,9 +194,22 @@ SESSION_COOKIE_HTTPONLY = True  # JavaScript can't read the session cookie
 # sign-up pages give a 404 and the login page shows no sign-up link.
 SIGNUP_ENABLED = env_bool("SIGNUP_ENABLED", False)
 
-# Only these email domains can sign up: a comma-separated list, e.g. "maforigroup.co.za,other.co.za"
+# Mafori Group's staff email domains (Dan). Accounts can only use these: the admin's
+# "add user" form checks it, and so does sign-up (below). Comma-separated in the environment.
+STAFF_EMAIL_DOMAINS = [
+    domain.strip().lower()
+    for domain in env(
+        "STAFF_EMAIL_DOMAINS",
+        "maforifinance.co.za,maforicreditrepair.co.za,mcreditclinic.co.za,maforiadvisory.co.za,maotolegal.co.za",
+    ).split(",")
+    if domain.strip()
+]
+
+# Only these email domains can sign up. Same as the staff list unless set separately.
 SIGNUP_ALLOWED_DOMAINS = [
-    domain.strip().lower() for domain in env("SIGNUP_ALLOWED_DOMAINS", "maforigroup.co.za").split(",") if domain.strip()
+    domain.strip().lower()
+    for domain in env("SIGNUP_ALLOWED_DOMAINS", ",".join(STAFF_EMAIL_DOMAINS)).split(",")
+    if domain.strip()
 ]
 
 # ---------------------------------------------------------------------------
