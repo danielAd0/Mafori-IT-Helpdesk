@@ -24,7 +24,7 @@ class AdminPasswordResetTests(TestCase):
         self.client.post(
             "/admin/accounts/user/add/",
             {
-                "email": "New.Starter@maforigroup.co.za",
+                "email": "New.Starter@maforifinance.co.za",
                 "first_name": "New",
                 "last_name": "Starter",
                 "role": "EMPLOYEE",
@@ -33,7 +33,7 @@ class AdminPasswordResetTests(TestCase):
                 "usable_password": "true",
             },
         )
-        user = User.objects.get(email="new.starter@maforigroup.co.za")
+        user = User.objects.get(email="new.starter@maforifinance.co.za")
         self.assertTrue(user.must_change_password)
         self.assertFalse(user.is_staff)
 
