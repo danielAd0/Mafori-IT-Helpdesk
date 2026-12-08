@@ -173,7 +173,7 @@ OTP_TOTP_ISSUER = "Mafori IT Helpdesk"
 # It is ON unless someone deliberately sets TWO_FACTOR_ENFORCED=False in the environment.
 # The tests turn it off themselves through TEST_RUNNER (helpdesk/test_runner.py), which only
 # Django's test command uses; the two-factor tests switch it back on with override_settings.
-TWO_FACTOR_ENFORCED = env_bool("TWO_FACTOR_ENFORCED", True)
+TWO_FACTOR_ENFORCED = env("TWO_FACTOR_ENFORCED", "true").strip().lower() not in ("0", "false", "no", "off")
 TEST_RUNNER = "helpdesk.test_runner.TestRunner"
 
 # ---------------------------------------------------------------------------
