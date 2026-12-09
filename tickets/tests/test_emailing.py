@@ -1,4 +1,4 @@
-"""Tests for sending the helpdesk emails. Brevo is always mocked: nothing real is ever sent."""
+"""Tests for sending the helpdesk emails. Resend is always mocked: nothing real is ever sent."""
 
 import io
 import json
@@ -15,7 +15,7 @@ from tickets.models import Category, EmailNotification, Ticket
 from tickets.services import assign_ticket
 
 CONFIGURED = {
-    "BREVO_API_KEY": "test-key",
+    "RESEND_API_KEY": "test-key",
     "EMAIL_FROM_ADDRESS": "helpdesk@example.com",
     "SITE_URL": "https://helpdesk.example.com",
 }
@@ -77,28 +77,42 @@ class BuildBodyTests(EmailTestCase):
 
 @patch.dict(os.environ, CONFIGURED)
 class SendEmailTests(EmailTestCase):
-    def test_posts_the_email_to_brevo(self):
+    def test_posts_the_email_to_resend(self):
         with patch("tickets.emailing.urllib.request.urlopen") as urlopen:
             send_email("agent@maforigroup.co.za", "Hello", "Body text")
         request = urlopen.call_args[0][0]
-        self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
+        self.assertEqual(request.full_url, "https://api.resend.com/emails")
         self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(request.get_header("Api-key"), "test-key")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+        self.assertEqual(request.get_header("Content-type"), "application/json")
         payload = json.loads(request.data)
-        self.assertEqual(payload["sender"]["email"], "helpdesk@example.com")
-        self.assertEqual(payload["to"], [{"email": "agent@maforigroup.co.za"}])
+        self.assertEqual(payload["from"], "Mafori IT Helpdesk <helpdesk@example.com>")
+        self.assertEqual(payload["to"], ["agent@maforigroup.co.za"])
         self.assertEqual(payload["subject"], "Hello")
-        self.assertEqual(payload["textContent"], "Body text")
+        self.assertEqual(payload["text"], "Body text")
+
+    def test_the_request_says_who_is_calling(self):
+        with patch("tickets.emailing.urllib.request.urlopen") as urlopen:
+            send_email("agent@maforigroup.co.za", "Hello", "Body")
+        request = urlopen.call_args[0][0]
+        self.assertTrue(request.get_header("User-agent"))  # Resend refuses requests without one
+
+    def test_the_sender_name_can_be_changed_and_is_quoted_when_needed(self):
+        with patch.dict(os.environ, {"EMAIL_FROM_NAME": "Helpdesk, Mafori"}):
+            with patch("tickets.emailing.urllib.request.urlopen") as urlopen:
+                send_email("agent@maforigroup.co.za", "Hello", "Body")
+        payload = json.loads(urlopen.call_args[0][0].data)
+        self.assertEqual(payload["from"], '"Helpdesk, Mafori" <helpdesk@example.com>')
 
     def test_a_refused_email_becomes_an_email_error(self):
-        refused = urllib.error.HTTPError("https://x", 401, "Unauthorized", {}, io.BytesIO(b"Key not found"))
+        refused = urllib.error.HTTPError("https://x", 401, "Unauthorized", {}, io.BytesIO(b"API key is invalid"))
         with patch("tickets.emailing.urllib.request.urlopen", side_effect=refused):
-            with self.assertRaisesMessage(EmailError, "HTTP 401"):
+            with self.assertRaisesMessage(EmailError, "Resend refused the email (HTTP 401)"):
                 send_email("agent@maforigroup.co.za", "Hello", "Body")
 
     def test_a_network_problem_becomes_an_email_error(self):
         with patch("tickets.emailing.urllib.request.urlopen", side_effect=urllib.error.URLError("no route")):
-            with self.assertRaisesMessage(EmailError, "Couldn't reach Brevo"):
+            with self.assertRaisesMessage(EmailError, "Couldn't reach Resend"):
                 send_email("agent@maforigroup.co.za", "Hello", "Body")
 
 
@@ -155,12 +169,21 @@ class NotConfiguredTests(EmailTestCase):
     def test_nothing_is_sent_without_a_key_and_the_emails_keep_waiting(self):
         self.queue_new()
         with patch.dict(os.environ, CONFIGURED):
-            os.environ.pop("BREVO_API_KEY")
+            os.environ.pop("RESEND_API_KEY")
             with patch("tickets.emailing.send_email") as fake, self.assertLogs("tickets.emailing", "WARNING"):
                 sent = send_waiting()
         self.assertEqual(sent, 0)
         fake.assert_not_called()
         self.assertEqual(self.count(Status.PENDING), 2)
+
+    def test_an_old_brevo_key_alone_does_not_count_as_set_up(self):
+        self.queue_new()
+        with patch.dict(os.environ, {"BREVO_API_KEY": "old", "EMAIL_FROM_ADDRESS": "helpdesk@example.com"}):
+            os.environ.pop("RESEND_API_KEY", None)
+            with patch("tickets.emailing.send_email") as fake, self.assertLogs("tickets.emailing", "WARNING"):
+                sent = send_waiting()
+        self.assertEqual(sent, 0)
+        fake.assert_not_called()
 
 
 class NotifyTests(EmailTestCase):
