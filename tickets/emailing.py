@@ -2,7 +2,7 @@
 Sending the helpdesk emails (owner: Jack).
 
 Dan's outbox (EmailNotification) records every email. This module sends them
-through Brevo's HTTPS API, because Render's free plan blocks SMTP.
+through Resend's HTTPS API, because Render's free plan blocks SMTP.
 
 How it works:
   1. Something happens to a ticket (logged, assigned, taken, resolved, a new public reply).
@@ -15,12 +15,15 @@ How it works:
      or with:  python manage.py send_emails
 
 Settings come from environment variables (never from the code):
-  BREVO_API_KEY        the API key from Brevo
-  EMAIL_FROM_ADDRESS   the verified sender address
+  RESEND_API_KEY       the API key from Resend
+  EMAIL_FROM_ADDRESS   the sender address, on a domain verified in Resend
   EMAIL_FROM_NAME      shown as the sender name (default: Mafori IT Helpdesk)
   SITE_URL             e.g. https://mafori-helpdesk.onrender.com, used for the link in emails
 
 With no key set (your laptop, the tests) nothing is sent and the emails stay waiting.
+
+Only send_email() knows which email service is used, so changing service later means
+changing that one function and the setting names above.
 """
 
 import json
@@ -29,6 +32,7 @@ import os
 import threading
 import urllib.error
 import urllib.request
+from email.utils import formataddr
 
 from django.db import connection, transaction
 from django.template.loader import render_to_string
@@ -38,7 +42,8 @@ from .models import EmailNotification
 
 logger = logging.getLogger(__name__)
 
-BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+RESEND_URL = "https://api.resend.com/emails"
+USER_AGENT = "mafori-it-helpdesk/1.0"  # Resend refuses requests that don't say who is calling
 TIMEOUT_SECONDS = 10
 
 TEMPLATES = {
@@ -55,7 +60,7 @@ class EmailError(Exception):
 
 
 def is_configured():
-    return bool(os.environ.get("BREVO_API_KEY") and os.environ.get("EMAIL_FROM_ADDRESS"))
+    return bool(os.environ.get("RESEND_API_KEY") and os.environ.get("EMAIL_FROM_ADDRESS"))
 
 
 def build_body(note):
@@ -79,23 +84,22 @@ def build_body(note):
 
 
 def send_email(to_email, subject, text):
-    """Send one email through Brevo. Raises EmailError if it can't."""
+    """Send one email through Resend. Raises EmailError if it can't."""
+    sender = formataddr((os.environ.get("EMAIL_FROM_NAME", "Mafori IT Helpdesk"), os.environ["EMAIL_FROM_ADDRESS"]))
     payload = {
-        "sender": {
-            "name": os.environ.get("EMAIL_FROM_NAME", "Mafori IT Helpdesk"),
-            "email": os.environ["EMAIL_FROM_ADDRESS"],
-        },
-        "to": [{"email": to_email}],
+        "from": sender,
+        "to": [to_email],
         "subject": subject,
-        "textContent": text,
+        "text": text,
     }
     request = urllib.request.Request(
-        BREVO_URL,
+        RESEND_URL,
         data=json.dumps(payload).encode("utf-8"),
         headers={
-            "api-key": os.environ["BREVO_API_KEY"],
-            "content-type": "application/json",
-            "accept": "application/json",
+            "Authorization": f"Bearer {os.environ['RESEND_API_KEY']}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
         },
         method="POST",
     )
@@ -104,9 +108,9 @@ def send_email(to_email, subject, text):
             response.read()
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")[:300]
-        raise EmailError(f"Brevo refused the email (HTTP {error.code}): {detail}") from error
+        raise EmailError(f"Resend refused the email (HTTP {error.code}): {detail}") from error
     except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise EmailError(f"Couldn't reach Brevo: {error}") from error
+        raise EmailError(f"Couldn't reach Resend: {error}") from error
 
 
 def send_waiting():
@@ -114,7 +118,7 @@ def send_waiting():
     waiting = EmailNotification.objects.to_send()
     if not is_configured():
         logger.warning(
-            "The email service isn't set up (BREVO_API_KEY and EMAIL_FROM_ADDRESS), so %s email(s) are waiting.",
+            "The email service isn't set up (RESEND_API_KEY and EMAIL_FROM_ADDRESS), so %s email(s) are waiting.",
             waiting.count(),
         )
         return 0

@@ -11,7 +11,7 @@ Rules
   - The page gives the same answer whether or not the address already has an account, so it
     can't be used to find out who works here. That includes the time it takes: a new address
     pays for hashing the password, so an existing one does the same work and throws it away,
-    and the email is sent in the background so the Brevo call never shows in the response time.
+    and the email is sent in the background so the email service call never shows in the response time.
   - An address that already belongs to ANY account (active, admin-made or switched off) never
     gets a code and is never touched, so an account an admin switched off can't be
     switched back on through sign-up.
